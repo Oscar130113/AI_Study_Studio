@@ -1,10 +1,16 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, lazy, Suspense } from "react";
 import { tutorExplain } from "./api";
-import type { ChatTurn } from "./types";
+import type { ChatTurn, KnowledgeNode } from "./types";
+import FlashcardPanel from "./FlashcardPanel";
+
+// PDF 渲染含 pdfjs（体积大），切到伴读视图才加载
+const PdfReader = lazy(() => import("./PdfReader"));
 import QuizPanel from "./QuizPanel";
+import SpeakButton from "./SpeakButton";
+import TypedQuizPanel from "./TypedQuizPanel";
 import MarkdownContent from "./MarkdownContent";
 
-type DocView = "chat" | "quiz";
+type DocView = "chat" | "quiz-choice" | "quiz-typed" | "flashcards" | "pdf";
 
 /**
  * 知识点 AI 讲解文档：直接铺在主画布上（不是抽屉）。
@@ -14,11 +20,14 @@ export default function TutorDoc({
   materialId,
   nodeTitle,
   materialName,
+  node,
   onClose,
 }: {
   materialId: number;
   nodeTitle: string;
   materialName: string;
+  /** 完整节点元数据（含 page 页码），PDF 伴读跳转用。 */
+  node?: KnowledgeNode | null;
   onClose: () => void;
 }) {
   const [history, setHistory] = useState<ChatTurn[]>([]);
@@ -78,9 +87,30 @@ export default function TutorDoc({
             </button>
           </header>
 
-          {view === "quiz" ? (
+          {view === "quiz-choice" && (
             <QuizPanel materialId={materialId} nodeTitle={nodeTitle} />
-          ) : (
+          )}
+          {view === "quiz-typed" && (
+            <TypedQuizPanel materialId={materialId} nodeTitle={nodeTitle} />
+          )}
+          {view === "flashcards" && (
+            <FlashcardPanel
+              materialId={materialId}
+              nodeTitle={nodeTitle}
+              materialName={materialName}
+            />
+          )}
+          {view === "pdf" && (
+            <Suspense fallback={<div className="quiz-loading">PDF 阅读器加载中…</div>}>
+              <PdfReader
+                materialId={materialId}
+                materialName={materialName}
+                node={node ?? { title: nodeTitle, page: 1 }}
+                onClose={() => setView("chat")}
+              />
+            </Suspense>
+          )}
+          {view === "chat" && (
             <div className="doc-body">
               {error && <div className="tutor-error">{error}</div>}
 
@@ -90,7 +120,22 @@ export default function TutorDoc({
 
               {history.map((m, i) => (
                 <section key={i} className={`doc-block ${m.role}`}>
-                  <div className="doc-role">{m.role === "assistant" ? "AI 讲解" : "你的追问"}</div>
+                  {m.role === "assistant" && (
+                    <div className="doc-ai-head">
+                      <span className="doc-ai-avatar" aria-hidden="true">
+                        学
+                      </span>
+                      <div className="doc-role-row">
+                        <span className="doc-role">AI 老师</span>
+                        <SpeakButton markdown={m.content} />
+                      </div>
+                    </div>
+                  )}
+                  {m.role === "user" && (
+                    <div className="doc-role-row">
+                      <span className="doc-role">你的追问</span>
+                    </div>
+                  )}
                   <div className="doc-content md">
                     {m.role === "assistant" ? (
                       <MarkdownContent text={m.content} />
@@ -116,7 +161,7 @@ export default function TutorDoc({
       {/* 底部固定追问栏 */}
       <div className="doc-composer">
         <div className="doc-composer-inner">
-          {view === "quiz" ? (
+          {view !== "chat" ? (
             <button className="btn ghost" onClick={() => setView("chat")}>
               返回讲解
             </button>
@@ -135,9 +180,36 @@ export default function TutorDoc({
                   }
                 }}
               />
-              <button className="btn ghost" onClick={() => setView("quiz")} disabled={busy}>
-                测试我
+              <button
+                className="btn ghost"
+                onClick={() => setView("quiz-choice")}
+                disabled={busy}
+              >
+                选择题
               </button>
+              <button
+                className="btn ghost"
+                onClick={() => setView("quiz-typed")}
+                disabled={busy}
+              >
+                打字答题
+              </button>
+              <button
+                className="btn ghost"
+                onClick={() => setView("flashcards")}
+                disabled={busy}
+              >
+                生成闪卡
+              </button>
+              {node && (
+                <button
+                  className="btn ghost"
+                  onClick={() => setView("pdf")}
+                  disabled={busy}
+                >
+                  PDF 伴读{node.page ? ` · P${node.page}` : ""}
+                </button>
+              )}
               <button
                 className="btn primary"
                 onClick={onSubmit}

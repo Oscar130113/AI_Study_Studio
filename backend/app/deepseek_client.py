@@ -29,15 +29,22 @@ def _post(
     response_format: dict[str, str] | None = None,
     max_tokens: int = 4096,
     timeout: float = 120.0,
+    model: str | None = None,
+    temperature: float | None = None,
 ) -> str:
-    """把一组消息发给 DeepSeek，返回 assistant 的文本回复。"""
+    """把一组消息发给 DeepSeek，返回 assistant 的文本回复。
+
+    model/temperature 未指定时使用全局默认（settings 可覆盖）。
+    """
     api_key = _require_key()
     payload: dict = {
-        "model": DEEPSEEK_MODEL,
+        "model": model or DEEPSEEK_MODEL,
         "messages": messages,
         "max_tokens": max_tokens,
         "stream": False,
     }
+    if temperature is not None:
+        payload["temperature"] = temperature
     if response_format is not None:
         payload["response_format"] = response_format
 
@@ -73,25 +80,44 @@ def chat(
     messages: list[dict[str, str]],
     system: str | None = None,
     timeout: float = 120.0,
+    model: str | None = None,
+    temperature: float | None = None,
+    max_tokens: int = 4096,
 ) -> str:
     """普通对话（纯文本输出）：用于知识点讲解、多轮追问。
 
     messages 为 [{"role": "user"/"assistant", "content": ...}] 的完整历史。
+    model/temperature/max_tokens 未指定时回落全局默认。
     """
     full: list[dict[str, str]] = []
     if system:
         full.append({"role": "system", "content": system})
     full.extend(messages)
-    return _post(full, timeout=timeout)
+    return _post(
+        full,
+        timeout=timeout,
+        model=model,
+        temperature=temperature,
+        max_tokens=max_tokens,
+    )
 
 
-def chat_json(prompt: str, system: str | None = None, timeout: float = 120.0) -> str:
+def chat_json(
+    prompt: str,
+    system: str | None = None,
+    timeout: float = 120.0,
+    max_tokens: int = 4096,
+    model: str | None = None,
+    temperature: float | None = None,
+) -> str:
     """以 JSON 输出模式请求 DeepSeek，返回模型生成的文本（应为 JSON 字符串）。
 
     参数：
         prompt: 用户消息内容（通常包含待解析文本 + 输出格式要求）。
         system: 可选的系统提示词。
         timeout: 请求超时（秒）。解析大文件可能需要较长时间。
+        max_tokens: 输出上限；批量判分等长输出场景可调大。
+        model/temperature: 未指定时回落全局默认（用户设置）。
     """
     messages: list[dict[str, str]] = []
     if system:
@@ -101,4 +127,7 @@ def chat_json(prompt: str, system: str | None = None, timeout: float = 120.0) ->
         messages,
         response_format={"type": "json_object"},
         timeout=timeout,
+        max_tokens=max_tokens,
+        model=model,
+        temperature=temperature,
     )

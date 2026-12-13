@@ -47,6 +47,8 @@ class Material(Base):
     knowledge_tree: Mapped[str] = mapped_column(Text, default="", nullable=False)
     # 解析失败时的错误信息
     parse_error: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    # 分块解析进度（如 "3/11"）；单次解析为空字符串
+    parse_progress: Mapped[str] = mapped_column(String(16), default="", nullable=False)
 
 
 class ChatMessage(Base):
@@ -123,6 +125,50 @@ class WrongQuestion(Base):
     explanation: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
+    )
+
+
+class TypedAttempt(Base):
+    """一次打字答题（情境题）的快照：AI 出题 + 参考答案，学生文字作答。
+
+    与 QuizAttempt（选择题）分开建表：题目结构不同（无选项、有参考答案），
+    判分走 AI 比对而非字母匹配。删教材时级联清理。
+    """
+
+    __tablename__ = "typed_attempts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    material_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("materials.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    node_title: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    # 完整题目 JSON：[{question, ref_answer, key_points: [..]}]
+    questions_json: Mapped[str] = mapped_column(Text, nullable=False)
+    # 作答状态：pending（已生成未作答）/ graded（已判分）
+    status: Mapped[str] = mapped_column(String(16), default="pending", nullable=False)
+    # 判分后回填：总分（各题 0-10 分求和）/ 总题数；学生答案存 answers_json
+    score: Mapped[int] = mapped_column(Integer, default=-1, nullable=False)
+    total: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    answers_json: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+
+
+class UserSettings(Base):
+    """单用户设置（当前为单机单用户，取 id=1 的行）。
+
+    简易设置面向学生（称呼/性格/语速/学科），高级设置面向高级用户
+    （模型/参数/TTS 引擎/JSON 容错）。JSON 存储，键可扩展。
+    """
+
+    __tablename__ = "user_settings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    # 单用户占位：全部设置存在 id=1 行的 settings JSON 里
+    settings_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
     )
 
 

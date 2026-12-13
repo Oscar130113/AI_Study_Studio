@@ -209,3 +209,37 @@ def chat_history(material_id: int, node_title: str | None = None, db: Session = 
     from ..tutor import list_chat_history
 
     return list_chat_history(material_id, node_title)
+
+
+@router.post("/{material_id}/page-map")
+def backfill_page_map(material_id: int, db: Session = Depends(get_db)):
+    """为已解析的教材补算节点→页码映射（幂等，仅 PDF 有意义）。"""
+    import json as _json
+
+    from ..extractors import ExtractionError, extract_pdf_pages
+    from ..page_map import annotate_page_numbers
+
+    material = db.get(Material, material_id)
+    if material is None:
+        raise HTTPException(status_code=404, detail="教材不存在")
+    if not material.knowledge_tree:
+        raise HTTPException(status_code=400, detail="教材尚未解析")
+    try:
+        tree = _json.loads(material.knowledge_tree)
+    except (_json.JSONDecodeError, TypeError):
+        raise HTTPException(status_code=400, detail="知识树数据损坏") from None
+
+    try:
+        pages = extract_pdf_pages(material)
+    except ExtractionError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    hits = annotate_page_numbers(tree, pages)
+    if hits:
+        material.knowledge_tree = _json.dumps(tree, ensure_ascii=False)
+        db.commit()
+    return {"annotated": hits, "pages": len(pages), "total_nodes": _count_nodes(tree)}
+
+
+def _count_nodes(node) -> int:
+    return 1 + sum(_count_nodes(c) for c in node.get("children") or [])

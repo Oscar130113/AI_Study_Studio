@@ -8,6 +8,8 @@ export interface Material {
   created_at: string;
   parse_status: ParseStatus;
   parse_error: string;
+  /** 分块解析进度（如 "3/11"），非分块解析或已完成时为空。 */
+  parse_progress: string;
   /** 知识点树的根节点；未解析时为 null。 */
   knowledge_tree: KnowledgeNode | null;
 }
@@ -21,6 +23,8 @@ export interface KnowledgeNode {
   /** 节点正文摘要（DeepSeek 生成），用于 Obsidian 文件正文。 */
   summary?: string;
   children?: KnowledgeNode[];
+  /** 该节点在 PDF 中的起始页码（1-based，仅 PDF 教材解析后标注）。 */
+  page?: number;
 }
 
 /** 一轮对话（讲解/追问）。 */
@@ -117,4 +121,47 @@ export interface StudyPlan {
   status: "active" | "archived";
   created_at: string;
   tasks: PlanTask[];
+}
+
+// ---- 闪卡 ----
+
+export interface Flashcard {
+  question: string;
+  answer: string;
+}
+
+export interface FlashcardGenerateReply {
+  node_title: string;
+  cards: Flashcard[];
+  /** 可直接保存为 .md 的导出文本。 */
+  markdown: string;
+}
+
+// ---- 打字答题（文字测评） ----
+
+export interface TypedQuestion {
+  index: number;
+  question: string;
+}
+
+export interface TypedGenerateReply {
+  attempt_id: number;
+  questions: TypedQuestion[];
+}
+
+export interface TypedResult {
+  index: number;
+  question: string;
+  student_answer: string;
+  ref_answer: string;
+  key_points: string[];
+  score: number;
+  feedback: string;
+}
+
+export interface TypedSubmitReply {
+  attempt_id: number;
+  score: number;
+  max_score: number;
+  results: TypedResult[];
 }

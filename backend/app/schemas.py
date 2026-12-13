@@ -21,6 +21,8 @@ class MaterialOut(BaseModel):
     parse_status: str
     # 解析失败时的错误信息（成功时为空字符串）
     parse_error: str
+    # 分块解析进度（如 "3/11"），非分块解析或已完成时为空
+    parse_progress: str = ""
     # 解析结果：章节/知识点的 JSON 树根节点（{title, children}）；未解析时为 null
     knowledge_tree: Any = None
 
@@ -232,3 +234,79 @@ class PlanGenerateReply(BaseModel):
     """生成结果。"""
 
     plan: PlanOut
+
+
+# ---- 闪卡 ----
+
+
+class Flashcard(BaseModel):
+    """一张闪卡：一问一答。"""
+
+    question: str
+    answer: str
+
+
+class FlashcardGenerateRequest(BaseModel):
+    """生成闪卡请求：定位到某教材的某节点。"""
+
+    node_title: str = Field(min_length=1, max_length=255)
+
+
+class FlashcardGenerateReply(BaseModel):
+    """生成结果：3 张闪卡 + 可导出的 Markdown 文本。"""
+
+    node_title: str
+    cards: list[Flashcard]
+    markdown: str
+
+
+# ---- 打字答题（文字测评） ----
+
+
+class TypedQuestion(BaseModel):
+    """一道情境题（不含参考答案）。"""
+
+    index: int
+    question: str
+
+
+class TypedGenerateRequest(BaseModel):
+    """生成文字测评请求。"""
+
+    node_title: str = Field(min_length=1, max_length=255)
+
+
+class TypedGenerateReply(BaseModel):
+    """生成结果：attempt_id + 题目（只有题干）。"""
+
+    attempt_id: int
+    questions: list[TypedQuestion]
+
+
+class TypedSubmitRequest(BaseModel):
+    """提交文字作答。"""
+
+    attempt_id: int
+    # 学生每题的文字作答，按题号顺序
+    answers: list[str] = Field(min_length=1, max_length=5)
+
+
+class TypedResult(BaseModel):
+    """单题 AI 判分反馈。"""
+
+    index: int
+    question: str
+    student_answer: str
+    ref_answer: str
+    key_points: list[str]
+    score: int  # 0-10
+    feedback: str
+
+
+class TypedSubmitReply(BaseModel):
+    """文字测评判分结果。"""
+
+    attempt_id: int
+    score: int
+    max_score: int
+    results: list[TypedResult]

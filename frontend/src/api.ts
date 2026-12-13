@@ -1,11 +1,14 @@
 import type {
   ChatMessage,
   ChatTurn,
+  FlashcardGenerateReply,
   Material,
   QuizGenerateReply,
   QuizSubmitReply,
   StudyPlan,
   TutorReply,
+  TypedGenerateReply,
+  TypedSubmitReply,
   WrongQuestion,
 } from "./types";
 
@@ -169,4 +172,39 @@ export function togglePlanTask(taskId: number, done: boolean): Promise<StudyPlan
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ done }),
   }).then((r) => handle<StudyPlan["tasks"][number]>(r));
+}
+
+// ---- 闪卡 ----
+
+/** 生成 3 张围绕某知识点的复习闪卡（含可导出的 Markdown）。 */
+export function generateFlashcards(materialId: number, nodeTitle: string): Promise<FlashcardGenerateReply> {
+  return request(`${BASE}/materials/${materialId}/flashcards`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ node_title: nodeTitle }),
+  }).then((r) => handle<FlashcardGenerateReply>(r));
+}
+
+// ---- 打字答题（文字测评） ----
+
+/** 生成 2 道情境题（打字答题，参考答案不下发）。 */
+export function generateTypedQuiz(materialId: number, nodeTitle: string): Promise<TypedGenerateReply> {
+  return request(`${BASE}/materials/${materialId}/typed-quiz`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ node_title: nodeTitle }),
+  }).then((r) => handle<TypedGenerateReply>(r));
+}
+
+/** 提交文字作答，AI 判分并给引导性反馈。 */
+export function gradeTypedQuiz(
+  materialId: number,
+  attemptId: number,
+  answers: string[],
+): Promise<TypedSubmitReply> {
+  return request(`${BASE}/materials/${materialId}/typed-quiz/grade`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ attempt_id: attemptId, answers }),
+  }).then((r) => handle<TypedSubmitReply>(r));
 }

@@ -9,22 +9,41 @@ export interface MapNode {
   children?: MapNode[];
 }
 
+/**
+ * 每个节点最多渲染的子节点数（防一次性渲染数百节点卡死）。
+ * 超出部分以"…还有 N 项"占位；树已降维到 3 层，通常不会触发。
+ */
+const MAX_CHILDREN_PER_NODE = 20;
+
 /** 知识点树 → ECharts tree 数据。初始展开层数由 initialTreeDepth 控制。 */
 export function toMapNodes(root: KnowledgeNode): MapNode {
   function walk(node: KnowledgeNode, depth: number): MapNode {
     const children = node.children ?? [];
+    const shown = children.slice(0, MAX_CHILDREN_PER_NODE);
+    const rest = children.length - shown.length;
+    const mapChildren = shown.map((c) => walk(c, depth + 1));
+    if (rest > 0) {
+      mapChildren.push({
+        name: `…还有 ${rest} 项`,
+        depth: depth + 1,
+        childCount: 0,
+      });
+    }
     return {
       name: node.title,
       depth,
       childCount: children.length,
-      children: children.map((c) => walk(c, depth + 1)),
+      children: mapChildren.length > 0 ? mapChildren : undefined,
     };
   }
   return walk(root, 0);
 }
 
-/** 按层级取颜色（根/章节/小节/知识点）。 */
-export const DEPTH_COLORS = ["#2563eb", "#7c3aed", "#0891b2", "#059669"] as const;
+/**
+ * 按层级取颜色 —— Notion 风格的低饱和配色：
+ * 根（墨色）、章（蓝）、节（青）、知识点（绿），与米色纸面和谐。
+ */
+export const DEPTH_COLORS = ["#37352f", "#2eaadc", "#0f9295", "#4dab9a"] as const;
 
 export function depthColor(depth: number): string {
   return DEPTH_COLORS[Math.min(depth, DEPTH_COLORS.length - 1)];

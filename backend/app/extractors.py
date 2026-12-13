@@ -15,8 +15,8 @@ from pathlib import Path
 from . import models
 from .config import STORAGE_DIR
 
-# 一次送模型的最大字符数，超出则截断（超长文档先截断，够用且避免超上下文）
-_MAX_CHARS = 30_000
+# 单个文件提取出的最大字符数（安全上限，防止极端大文件拖垮内存/下游）
+_HARD_LIMIT = 200_000
 
 
 class ExtractionError(RuntimeError):
@@ -78,7 +78,11 @@ def _extract_docx(path: Path) -> str:
 
 
 def extract_text(material: models.Material) -> str:
-    """按文件扩展名分派到对应的提取器，返回纯文本（已按上限截断）。
+    """按文件扩展名分派到对应的提取器，返回完整纯文本。
+
+    不再做 3 万字截断——长文本的分块处理由 parser.py 的
+    分块解析策略负责。这里只保留一个 20 万字符的硬上限，
+    防御性截断极端大文件（超过 100 页书才会触到）。
 
     抛错：
         ExtractionError: 提取失败或文档无可提取文本。
@@ -95,6 +99,25 @@ def extract_text(material: models.Material) -> str:
     else:
         raise ExtractionError(f"不支持解析的文件类型：{ext}")
 
-    if len(text) > _MAX_CHARS:
-        text = text[:_MAX_CHARS]
+    if len(text) > _HARD_LIMIT:
+        text = text[:_HARD_LIMIT]
     return text
+
+
+def extract_pdf_pages(material: models.Material) -> list[str]:
+    """提取 PDF 的逐页文本（用于节点→页码映射）。
+
+    非 PDF 材料返回空列表。
+    """
+    if material.extension != ".pdf":
+        return []
+    path = STORAGE_DIR / material.stored_name
+    try:
+        import pdfplumber
+    except ImportError as exc:
+        raise ExtractionError("未安装 pdfplumber，无法定位页码") from exc
+    try:
+        with pdfplumber.open(path) as pdf:
+            return [page.extract_text() or "" for page in pdf.pages]
+    except Exception as exc:  # noqa: BLE001
+        raise ExtractionError(f"无法读取 PDF 文件：{exc}") from exc

@@ -31,6 +31,8 @@ from .schemas import (
     QuizSubmitReply,
 )
 from .tutor import _context_block, load_tree
+from .json_utils import safe_loads
+from .settings import deepseek_params, load_settings
 
 logger = logging.getLogger(__name__)
 
@@ -85,7 +87,8 @@ def _normalize_label(value: Any) -> str:
 
 def _parse_questions(raw: str) -> list[dict[str, Any]]:
     """解析模型输出的 JSON，做结构兜底。"""
-    data = json.loads(raw)
+    strict = load_settings().get("json_strictness") == "严格"
+    data = safe_loads(raw, strict=strict)
     if not isinstance(data, dict):
         raise ValueError("模型输出不是 JSON 对象")
     questions = data.get("questions")
@@ -140,7 +143,14 @@ def generate_quiz(material_id: int, node_title: str) -> tuple[int, list[QuizQues
             f"请围绕知识点「{node_title}」出 3 道初中难度的选择题。\n\n"
             f"{_QUIZ_FORMAT}\n\n知识点上下文：\n{context}"
         )
-        raw = chat_json(prompt, system=_QUIZ_SYSTEM)
+        params = deepseek_params()
+        raw = chat_json(
+            prompt,
+            system=_QUIZ_SYSTEM,
+            model=params["model"],
+            temperature=params["temperature"],
+            max_tokens=params["max_tokens"],
+        )
         quizzes = _model_to_quiz(_parse_questions(raw))
 
         # 完整快照（含答案）入库，答案不下发

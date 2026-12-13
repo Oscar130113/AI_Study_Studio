@@ -22,7 +22,8 @@ function TreeNode({
   compact?: boolean;
   selectedTitle?: string | null;
 }) {
-  const [open, setOpen] = useState(depth < 2); // 默认展开前两层
+  // 侧边栏只默认展开第一层（depth 0），画布内展开前两层
+  const [open, setOpen] = useState(compact ? depth < 1 : depth < 2);
   const hasChildren = !!node.children && node.children.length > 0;
   const selected = selectedTitle === node.title;
   const indent = compact ? depth * 12 + 4 : depth * 20 + 8;
@@ -45,7 +46,7 @@ function TreeNode({
         <span
           className="tree-title"
           onClick={() => onSelect(node)}
-          title="点击查看 AI 讲解"
+          title={node.title}
           role="button"
           tabIndex={0}
           onKeyDown={(e) => {

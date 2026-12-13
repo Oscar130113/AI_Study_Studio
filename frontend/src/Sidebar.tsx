@@ -1,14 +1,22 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { KnowledgeNode, Material } from "./types";
-import { STATUS_LABEL } from "./status";
-import KnowledgeTree from "./KnowledgeTree";
 
 /** 侧边栏导航视图：study = 学习画布；wrongbook/plan 为功能页。 */
-export type NavPage = "study" | "wrongbook" | "plan";
+export type NavPage = "study" | "wrongbook" | "plan" | "settings" | "home";
+
+/** 全局搜索命中项。 */
+export interface SearchHit {
+  title: string;
+  summary: string;
+  path: string[];
+  material_id?: number;
+  material_name?: string;
+}
 
 /**
- * 固定侧边栏（可折叠）：Logo / 上传 / 功能入口 / 教材列表（就地展开知识树）/ 用户信息。
- * 折叠后只保留一条窄边，主画布占满。
+ * 固定侧边栏（可折叠）：Logo / 搜索框 / 上传 / 功能入口 / 章级目录 / 用户信息。
+ * 侧边栏只做"目录"：展示章级别（树的第一层），点击章在主画布展开节卡片。
+ * 全局搜索实时下拉，点击直达 AI 讲解文档。
  */
 export default function Sidebar({
   materials,
@@ -36,9 +44,39 @@ export default function Sidebar({
   onNav: (page: NavPage) => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
-  // 侧边栏内就地展开的教材（默认展开当前选中教材）
-  const [expandedId, setExpandedId] = useState<number | null>(null);
-  const openId = expandedId ?? activeMaterialId;
+  const [query, setQuery] = useState("");
+  const [hits, setHits] = useState<SearchHit[] | null>(null);
+  const [searching, setSearching] = useState(false);
+  const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // 防抖搜索：300ms 后请求 /api/search
+  useEffect(() => {
+    if (searchTimer.current) clearTimeout(searchTimer.current);
+    const q = query.trim();
+    if (q.length < 2) {
+      setHits(null);
+      return;
+    }
+    searchTimer.current = setTimeout(async () => {
+      setSearching(true);
+      try {
+        const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
+        setHits(res.ok ? await res.json() : []);
+      } catch {
+        setHits([]);
+      } finally {
+        setSearching(false);
+      }
+    }, 300);
+    return () => {
+      if (searchTimer.current) clearTimeout(searchTimer.current);
+    };
+  }, [query]);
+
+  // 当前选中教材的章级目录（树的第一层）
+  const activeMaterial = materials.find((m) => m.id === activeMaterialId) ?? null;
+  const chapters: KnowledgeNode[] =
+    activeMaterial?.knowledge_tree?.children ?? [];
 
   if (collapsed) {
     return (
@@ -57,10 +95,32 @@ export default function Sidebar({
     );
   }
 
+  function pickHit(hit: SearchHit) {
+    // 命中项 → 找到对应 Material 与节点对象，跳转到讲解文档
+    const material = materials.find((m) =>
+      hit.material_id != null ? m.id === hit.material_id : m.id === activeMaterialId,
+    );
+    if (!material?.knowledge_tree) return;
+    const node = findNodeByPath(material.knowledge_tree, hit.title);
+    if (node) {
+      onSelectMaterial(material.id);
+      onSelectNode(material, node);
+    }
+    setQuery("");
+    setHits(null);
+  }
+
   return (
     <aside className="sidebar">
       <div className="sidebar-logo">
-        <span className="logo-mark">学</span>
+        <button
+          className="btn ghost sidebar-home-btn"
+          onClick={() => onNav("home")}
+          title="回主页（新建对话）"
+          aria-label="回主页"
+        >
+          <span className="logo-mark">学</span>
+        </button>
         <span className="logo-name">AI 学习系统</span>
         <button
           className="btn ghost sidebar-collapse"
@@ -72,6 +132,50 @@ export default function Sidebar({
             <path d="M10 4L6 8l4 4" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
         </button>
+      </div>
+
+      {/* 全局搜索 */}
+      <div className="sidebar-search">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true" className="search-icon">
+          <circle cx="7" cy="7" r="4.2" stroke="currentColor" strokeWidth="1.2" />
+          <path d="M10.2 10.2L13.5 13.5" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+        </svg>
+        <input
+          type="text"
+          className="search-input"
+          placeholder="搜索知识点…"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              setQuery("");
+              setHits(null);
+            }
+          }}
+        />
+        {query && (
+          <button className="search-clear" onClick={() => { setQuery(""); setHits(null); }} aria-label="清空">
+            ×
+          </button>
+        )}
+        {hits !== null && (
+          <div className="search-dropdown">
+            {searching ? (
+              <div className="search-empty">搜索中…</div>
+            ) : hits.length === 0 ? (
+              <div className="search-empty">没有匹配的知识点</div>
+            ) : (
+              hits.map((hit, i) => (
+                <button key={i} className="search-hit" onClick={() => pickHit(hit)}>
+                  <span className="search-hit-title">{hit.title}</span>
+                  <span className="search-hit-path">
+                    {hit.material_name ?? ""} · {(hit.path ?? []).slice(0, 2).join(" / ")}
+                  </span>
+                </button>
+              ))
+            )}
+          </div>
+        )}
       </div>
 
       <button
@@ -117,59 +221,43 @@ export default function Sidebar({
         </button>
       </nav>
 
-      <div className="sidebar-section-label">教材（{materials.length}）</div>
+      <div className="sidebar-section-label">
+        {activeMaterial ? `${activeMaterial.original_name} · 目录` : "教材目录"}
+      </div>
       <div className="sidebar-materials">
-        {materials.length === 0 ? (
+        {!activeMaterial ? (
           <p className="sidebar-empty">
             还没有教材
             <br />
             点上方按钮上传第一份
           </p>
         ) : (
-          materials.map((m) => {
-            const open = openId === m.id;
-            const hasTree =
-              m.parse_status === "done" && !!m.knowledge_tree;
-            return (
-              <div key={m.id} className="side-material-group">
-                <button
-                  className={`side-material ${navPage === "study" && activeMaterialId === m.id ? "active" : ""}`}
-                  onClick={() => {
-                    setExpandedId(open ? null : m.id);
-                    onSelectMaterial(m.id);
-                  }}
-                  title={m.original_name}
-                >
-                  <span className={`side-caret ${open ? "open" : ""}`}>
-                    {hasTree ? "▸" : ""}
-                  </span>
-                  <span className="side-material-name">{m.original_name}</span>
-                  <span
-                    className={`side-dot ${m.parse_status}`}
-                    title={STATUS_LABEL[m.parse_status]}
-                  />
-                </button>
-
-                {open && hasTree && m.knowledge_tree && (
-                  <div className="side-tree">
-                    <KnowledgeTree
-                      root={m.knowledge_tree}
-                      compact
-                      selectedTitle={
-                        activeMaterialId === m.id ? activeNodeTitle : null
-                      }
-                      onSelect={(node) => onSelectNode(m, node)}
-                    />
-                  </div>
-                )}
-                {open && !hasTree && (
-                  <div className="side-tree-hint">{STATUS_LABEL[m.parse_status]}</div>
-                )}
-              </div>
-            );
-          })
+          chapters.map((ch) => (
+            <button
+              key={ch.title}
+              className={`side-chapter ${activeNodeTitle === ch.title ? "active" : ""}`}
+              onClick={() => onSelectNode(activeMaterial, ch)}
+              title={ch.title}
+            >
+              <span className="side-chapter-name">{ch.title}</span>
+              <span className="side-chapter-count">{ch.children?.length ?? 0}</span>
+            </button>
+          ))
         )}
       </div>
+
+      <nav className="sidebar-nav sidebar-nav-bottom">
+        <button
+          className={`side-link ${navPage === "settings" ? "active" : ""}`}
+          onClick={() => onNav("settings")}
+        >
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <circle cx="8" cy="8" r="2.2" stroke="currentColor" strokeWidth="1.2" />
+            <path d="M8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2M3.6 3.6l1.4 1.4M11 11l1.4 1.4M12.4 3.6L11 5M5 11l-1.4 1.4" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+          </svg>
+          设置
+        </button>
+      </nav>
 
       <div className="sidebar-user">
         <span className="user-avatar">生</span>
@@ -180,4 +268,14 @@ export default function Sidebar({
       </div>
     </aside>
   );
+}
+
+/** 按标题在树中递归查找节点。 */
+function findNodeByPath(root: KnowledgeNode, title: string): KnowledgeNode | null {
+  if (root.title === title) return root;
+  for (const child of root.children ?? []) {
+    const found = findNodeByPath(child, title);
+    if (found) return found;
+  }
+  return null;
 }

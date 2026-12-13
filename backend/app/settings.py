@@ -1,0 +1,164 @@
+"""用户设置服务：读写、默认值、派生片段。
+
+设置存储在 user_settings 表 id=1 行的 JSON 里（单用户）。
+所有键可选——缺省回落到 DEFAULTS；未知键忽略（前向兼容）。
+
+派生能力：
+- persona_snippet()：把"称呼 + 老师性格"转成 System Prompt 片段；
+- deepseek_params()：把高级设置转成 DeepSeek 调用参数；
+- JSON 容错等级影响 json_utils 的解析严格度。
+"""
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from sqlalchemy import select
+
+from . import models
+from .database import SessionLocal
+
+SETTINGS_ROW_ID = 1
+
+# 学生性格 → System Prompt 片段
+PERSONA_PROMPTS: dict[str, str] = {
+    "温柔鼓励型": (
+        "你的语气温柔亲切，多用鼓励的话，学生答错时先肯定他思路里的闪光点，"
+        "再轻声提示换个角度想想；不催促，给足思考空间。"
+    ),
+    "幽默风趣型": (
+        "你的语气轻松幽默，偶尔用一个贴切的段子或夸张的比方化解抽象概念，"
+        "但玩笑永远服务于讲清楚知识点，不跑题。"
+    ),
+    "严谨学术型": (
+        "你的语气严谨准确，措辞规范，强调概念的严格定义与推理链条，"
+        "鼓励学生说清每一步的理由；少用玩笑。"
+    ),
+    "严厉督促型": (
+        "你对学生的要求严格，答错时会直接指出问题所在并要求重想，"
+        "但从不贬低学生；督促他限时完成思考，培养专注。"
+    ),
+}
+
+DEFAULTS: dict[str, Any] = {
+    # 简易
+    "nickname": "同学",
+    "persona": "温柔鼓励型",
+    "tts_rate": 1.0,
+    "subject": "",
+    # 高级
+    "model": "deepseek-chat",
+    "temperature": 0.7,
+    "max_tokens": 4096,
+    "tts_engine": "edge-tts",
+    "json_strictness": "宽松",
+}
+
+ALLOWED_MODELS = {"deepseek-chat": "DeepSeek-V3（通用，默认）", "deepseek-reasoner": "DeepSeek-R1（深度思考/数学推导）"}
+ALLOWED_PERSONAS = set(PERSONA_PROMPTS)
+ALLOWED_TTS_ENGINES = {"edge-tts", "qwen-tts-local"}
+ALLOWED_STRICTNESS = {"严格", "宽松"}
+
+
+def _sanitize(data: dict[str, Any]) -> dict[str, Any]:
+    """过滤未知键 + 类型/枚举校验，非法值回落默认。"""
+    out: dict[str, Any] = {}
+    for key, default in DEFAULTS.items():
+        val = data.get(key, default)
+        if key == "nickname":
+            out[key] = str(val or "").strip()[:20] or default
+        elif key == "persona":
+            out[key] = val if val in ALLOWED_PERSONAS else default
+        elif key == "tts_rate":
+            try:
+                out[key] = min(2.0, max(0.5, float(val)))
+            except (TypeError, ValueError):
+                out[key] = default
+        elif key == "subject":
+            out[key] = str(val or "").strip()[:50]
+        elif key == "model":
+            out[key] = val if val in ALLOWED_MODELS else default
+        elif key == "temperature":
+            try:
+                out[key] = min(1.0, max(0.1, float(val)))
+            except (TypeError, ValueError):
+                out[key] = default
+        elif key == "max_tokens":
+            try:
+                out[key] = min(16384, max(256, int(val)))
+            except (TypeError, ValueError):
+                out[key] = default
+        elif key == "tts_engine":
+            out[key] = val if val in ALLOWED_TTS_ENGINES else default
+        elif key == "json_strictness":
+            out[key] = val if val in ALLOWED_STRICTNESS else default
+    return out
+
+
+def _row():
+    from .database import Base, engine
+
+    # 确保表存在（首次调用早于 app 启动钩子时兜底）
+    Base.metadata.create_all(bind=engine, tables=[models.UserSettings.__table__])
+    return models.UserSettings
+
+
+def load_settings() -> dict[str, Any]:
+    """读取设置（合并默认值）。表不存在或行不存在都返回默认。"""
+    cls = _row()
+    db = SessionLocal()
+    try:
+        row = db.get(cls, SETTINGS_ROW_ID)
+        if row is None:
+            return dict(DEFAULTS)
+        try:
+            data = json.loads(row.settings_json or "{}")
+        except json.JSONDecodeError:
+            return dict(DEFAULTS)
+        return _sanitize(data if isinstance(data, dict) else {})
+    finally:
+        db.close()
+
+
+def save_settings(data: dict[str, Any]) -> dict[str, Any]:
+    """校验并保存设置，返回保存后的完整配置。"""
+    cls = _row()
+    clean = _sanitize(data)
+    db = SessionLocal()
+    try:
+        row = db.get(cls, SETTINGS_ROW_ID)
+        if row is None:
+            row = cls(id=SETTINGS_ROW_ID, settings_json="{}")
+            db.add(row)
+        # 合并到现有配置上（局部更新）
+        try:
+            current = json.loads(row.settings_json or "{}")
+        except json.JSONDecodeError:
+            current = {}
+        current.update(clean)
+        row.settings_json = json.dumps(_sanitize(current), ensure_ascii=False)
+        db.commit()
+        return _sanitize(current)
+    finally:
+        db.close()
+
+
+def persona_snippet(settings: dict[str, Any] | None = None) -> str:
+    """把称呼与性格拼成 System Prompt 片段。"""
+    cfg = settings or load_settings()
+    persona = PERSONA_PROMPTS.get(cfg.get("persona", ""), "")
+    nickname = cfg.get("nickname") or "同学"
+    parts = [f"学生称呼是「{nickname}」——在对话开头或引导时自然地称呼他（如“{nickname}，我们来看看…”）。"]
+    if persona:
+        parts.append(persona)
+    return "".join(parts)
+
+
+def deepseek_params(settings: dict[str, Any] | None = None) -> dict[str, Any]:
+    """高级设置 → DeepSeek 调用参数（model/temperature/max_tokens）。"""
+    cfg = settings or load_settings()
+    return {
+        "model": cfg.get("model") or DEFAULTS["model"],
+        "temperature": float(cfg.get("temperature") or DEFAULTS["temperature"]),
+        "max_tokens": int(cfg.get("max_tokens") or DEFAULTS["max_tokens"]),
+    }

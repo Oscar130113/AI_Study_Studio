@@ -630,11 +630,12 @@ label {
 
 .pdf-reader {
   position: relative;
-  width: 100%;                /* 占满主画布可用宽度 */
+  width: 100%;
   max-width: none;
+  height: calc(100vh - 96px);   /* 占满顶栏以下全部高度，无半截截断 */
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-16);
+  gap: var(--spacing-12);
 }
 
 .pdf-toolbar {
@@ -782,6 +783,32 @@ label {
   border-radius: var(--radius-cards);
   background: var(--surface-white-page);
   overflow: hidden;
+}
+
+/* 底部固定控制区：不随讲解流滚动 */
+.pdf-side-foot {
+  flex-shrink: 0;
+  border-top: 1px solid var(--color-hairline);
+  padding: var(--spacing-12) var(--spacing-14);
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-8);
+  background: var(--surface-white-page);
+}
+.pdf-side-foot .pdf-side-caption {
+  position: static;   /* foot 内字幕不需要 sticky */
+  margin-bottom: 0;
+}
+.pdf-side-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-8);
+}
+.pdf-start-btn {
+  width: 100%;
+  justify-content: center;
+  font-size: 15px;
+  padding: 12px 0;
 }
 
 .pdf-side-head {

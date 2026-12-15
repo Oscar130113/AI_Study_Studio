@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Document, Page, pdfjs } from "react-pdf";
+import { PressButton } from "./motion/components";
 import "react-pdf/dist/Page/AnnotationLayer.css";
 import "react-pdf/dist/Page/TextLayer.css";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
@@ -57,10 +58,8 @@ export default function PdfReader({
     const ro = new ResizeObserver((entries) => {
       const rect = entries[0]?.contentRect;
       const w = rect?.width ?? 760;
-      const h = rect?.height ?? 800;
-      const byWidth = w - 48;
-      const byHeight = Math.max(320, (h - 32) / 1.414);
-      setBaseWidth(Math.max(320, Math.min(1400, Math.round(Math.min(byWidth, byHeight)))));
+      // fit 宽度优先：PDF 撑满右栏（页面过高时右栏内部滚动），不再被高度压制缩成小图
+      setBaseWidth(Math.max(320, Math.min(1600, Math.round(w - 32))));
     });
     ro.observe(el);
     return () => ro.disconnect();
@@ -525,20 +524,6 @@ export default function PdfReader({
           </button>
         </div>
         <div className="pdf-controls">
-          {speechState === "idle" ? (
-            <button className="btn primary" onClick={() => void startCompanionAt(currentPageRef.current)} disabled={ttsLoading}>
-              {ttsLoading ? "备课中…" : "开始伴读"}
-            </button>
-          ) : (
-            <>
-              <button className="btn ghost" onClick={pauseOrResume}>
-                {speechState === "paused" ? "继续" : "暂停"}
-              </button>
-              <button className="btn ghost" onClick={stopSpeech}>
-                停止
-              </button>
-            </>
-          )}
           <select
             className="rate-select"
             value={rate}
@@ -566,21 +551,15 @@ export default function PdfReader({
       {/* 左：讲解/对话面板 */}
       <aside className={`pdf-side glow-wrap ${speechState === "playing" ? "playing" : ""}`}>
         <div className="pdf-side-head">
-          <span className="pdf-side-title">AI 讲解</span>
+          <span className="pdf-side-title">AI 老师讲解</span>
           {ttsLoading && <span className="pdf-side-status">备课中…</span>}
           {!ttsLoading && speechState === "playing" && <span className="pdf-side-status live">讲解中 · 第 {segIdxRef.current + 1}/{panelSegs.length} 段</span>}
           {!ttsLoading && speechState !== "playing" && panelSegs.length > 0 && <span className="pdf-side-status">已暂停</span>}
         </div>
         <div className="pdf-side-body">
-          {caption && (
-            <div className="pdf-side-caption">
-              {narrating && <span className="pdf-caption-tag">AI 讲解</span>}
-              <p>{caption}</p>
-            </div>
-          )}
           {panelSegs.length === 0 && !caption && (
             <div className="pdf-side-empty">
-              <p>点上方「开始伴读」，AI 老师会逐段讲解本页内容，</p>
+              <p>点下方「开始伴读」，AI 老师会逐段讲解本页内容，</p>
               <p>重点句会自动圈画在右侧教材上。</p>
             </div>
           )}
@@ -600,6 +579,34 @@ export default function PdfReader({
               )}
             </div>
           ))}
+        </div>
+
+        {/* 底部固定控制区：字幕 + 播放控制 + 主按钮（显眼、不随流滚动） */}
+        <div className="pdf-side-foot">
+          {caption && (
+            <div className="pdf-side-caption">
+              {narrating && <span className="pdf-caption-tag">AI 讲解</span>}
+              <p>{caption}</p>
+            </div>
+          )}
+          <div className="pdf-side-controls">
+            {speechState === "idle" ? (
+              <PressButton
+                className="btn primary pdf-start-btn"
+                onClick={() => void startCompanionAt(currentPageRef.current)}
+                disabled={ttsLoading}
+              >
+                {ttsLoading ? "备课中…" : "▶ 开始伴读"}
+              </PressButton>
+            ) : (
+              <>
+                <PressButton className="btn ghost" onClick={pauseOrResume}>
+                  {speechState === "paused" ? "继续" : "暂停"}
+                </PressButton>
+                <PressButton className="btn ghost" onClick={stopSpeech}>停止</PressButton>
+              </>
+            )}
+          </div>
         </div>
       </aside>
 

@@ -44,6 +44,43 @@ AI 结合知识树结构与错题分布，生成一份按天编排的复习任�
 正文末尾自动维护「学习日志」与「错题记录」小节。回写是 fail-soft 的——
 文件库缺失或损坏只记日志，不影响主流程。
 
+### 🎧 教材伴读（左右分屏）
+点「教材伴读」进入分屏工作台：左侧 38% 是 AI 讲解对话流——逐段讲解、
+当前段高亮、毛玻璃字幕条、暂停/语速/自动翻页控制；右侧 62% 是教材单页渲染。
+edge-tts 真人音色（晓晓/云希/晓伊/云健，设置页可切换+试听）朗读 AI 讲解，
+朗读到哪一句，右侧教材对应句子被淡黄荧光笔**整句**点亮——字符级 Range 定位、
+同行矩形合并、随讲解时长从左到右平滑扫过（`mix-blend-mode: multiply`，不遮字）。
+单页渲染 + 页码实时联动（按钮/键盘 ←→/直达），182 页教材也只在内存里保留 1 页 canvas。
+
+### 🎨 三主题与设计系统
+基于 CSS 变量的三套主题：**默认 Notion**（纸质中性）、**Editorial**（暖米+宋体标题+大圆角）、
+**Glassmorphism**（半透明面+毛玻璃+光边），设置页切换、跨页面持久化；
+侧栏/画布/卡片/PDF 背景/荧光笔颜色全部随主题适配。
+设计系统遵循根目录 `DESIGN.md`（Notion 规范），并通过 hallmark sloplint 审计
+（裸色值全 token 化、GPU-only 动画属性、全局 focus-visible、prefers-reduced-motion 降级）。
+
+### 🧩 动效系统（可复用组件库）
+`src/motion/` 提供 8 个克制风格的交互动效组件（纯 WAAPI+CSS，零新依赖）：
+3D 倾斜光影面板（≤6° 高光跟随）、流体胶囊形变切换、FLIP 共享元素展开、
+磁吸游标+滚动码表、阻尼弹性抽屉（橡皮筋 0.3）、AI 激活态弥散微光（12s conic）、
+弹簧交错流入场（48ms stagger）、弹性微缩按压反馈（0.96→1.02→1）。
+全部 transform/opacity 优先、参数可调、尊重 prefers-reduced-motion。
+
+### 🧭 多路由
+React Router v6（`createBrowserRouter` + 持久侧栏 Outlet 布局）：
+`/` 首页 · `/chat` 全局对话 · `/material/:id` 概览导图 · `/material/:id/chapter/:title` 章网格 ·
+`/material/:id/chat` AI 讲解 · `/material/:id/pdf` 教材伴读 · `/wrongbook` · `/plan` · `/settings`。
+URL 是导航唯一真相——前进/后退/刷新天然保持状态，未知路由回首页。
+
+## 界面截图
+
+![首页](frontend/debug-shots/final-01-home.png)
+![教材概览](frontend/debug-shots/final-02-overview.png)
+![教材伴读分屏](frontend/debug-shots/final-04-companion.png)
+![Editorial 主题](frontend/debug-shots/final-05-theme-editorial.png)
+![Glassmorphism 主题](frontend/debug-shots/final-06-theme-glass.png)
+![学习计划](frontend/debug-shots/final-08-plan.png)
+
 ## 技术栈
 
 **后端**
@@ -173,7 +210,11 @@ AI_Study_Studio/
 │   └── .env.example           # 密钥配置模板
 ├── frontend/
 │   ├── src/
-│   │   ├── App.tsx            # 应用骨架与画布路由
+│   │   ├── App.tsx            # 入口：MaterialsProvider + RouterProvider
+│   │   ├── router.tsx         # React Router v6 路由表（持久侧栏布局）
+│   │   ├── MaterialsContext.tsx # 教材全局状态（上传/轮询/刷新）
+│   │   ├── motion/            # 8 个动效组件与参数库（WAAPI）
+│   │   ├── pages/             # 路由页面组件（概览/章网格/讲解/伴读/对话）
 │   │   ├── Sidebar.tsx        # 可折叠侧边栏（教材列表 + 知识树）
 │   │   ├── TutorDoc.tsx       # AI 讲解文档视图
 │   │   ├── QuizPanel.tsx      # 测评面板
@@ -189,6 +230,15 @@ AI_Study_Studio/
 ```
 
 ## 设计说明
+
+**设计系统流程**：项目通过四个设计 skill 完成视觉对齐——unslop（去 AI 味：emoji→lucide 图标、
+无渐变无发光）、hallmark（sloplint 审计：104→2 FAIL，全部裸色值 token 化、GPU-only 动画）、
+emilkowalski review-animations（十条标准：≤300ms、自定义曲线、频率适配）、
+awesome-design-md（Notion DESIGN.md 作为规范锚点）。规则文档在 `docs/design-skills/`，
+审计命令：`node .agents/skills/hallmark/scripts/sloplint.mjs frontend/src/App.css`。
+
+**动效哲学**：一次只做一件事；transform/opacity 优先；UI ≤300ms；
+高频操作（翻页）零动画；所有动效带 prefers-reduced-motion 降级。
 
 **后端无状态**。讲解的多轮对话不存服务端会话，每次请求由前端携带完整历史，
 后端据此重建上下文。这样后端可以随时水平扩展，也便于以后接移动端复用同一套接口。

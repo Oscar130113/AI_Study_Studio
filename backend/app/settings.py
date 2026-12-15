@@ -52,11 +52,23 @@ DEFAULTS: dict[str, Any] = {
     "max_tokens": 4096,
     "tts_engine": "edge-tts",
     "json_strictness": "宽松",
+    "tts_voice": "zh-CN-XiaoxiaoNeural",
+    "ui_theme": "notion",
 }
 
 ALLOWED_MODELS = {"deepseek-chat": "DeepSeek-V3（通用，默认）", "deepseek-reasoner": "DeepSeek-R1（深度思考/数学推导）"}
 ALLOWED_PERSONAS = set(PERSONA_PROMPTS)
 ALLOWED_TTS_ENGINES = {"edge-tts", "qwen-tts-local"}
+# 老师音色（edge-tts 神经语音）：温柔女声/阳光男声/活泼女声/沉稳男声
+TTS_VOICES: dict[str, str] = {
+    "zh-CN-XiaoxiaoNeural": "晓晓（温柔女声）",
+    "zh-CN-YunxiNeural": "云希（阳光男声）",
+    "zh-CN-XiaoyiNeural": "晓伊（活泼女声）",
+    "zh-CN-YunjianNeural": "云健（沉稳男声）",
+}
+ALLOWED_TTS_VOICES = set(TTS_VOICES)
+UI_THEMES = {"notion": "默认（Notion 风格）", "editorial": "Editorial（编辑杂志风）", "glass": "Glassmorphism（玻璃拟态）"}
+ALLOWED_THEMES = set(UI_THEMES)
 ALLOWED_STRICTNESS = {"严格", "宽松"}
 
 
@@ -90,6 +102,10 @@ def _sanitize(data: dict[str, Any]) -> dict[str, Any]:
                 out[key] = default
         elif key == "tts_engine":
             out[key] = val if val in ALLOWED_TTS_ENGINES else default
+        elif key == "tts_voice":
+            out[key] = val if val in ALLOWED_TTS_VOICES else default
+        elif key == "ui_theme":
+            out[key] = val if val in ALLOWED_THEMES else default
         elif key == "json_strictness":
             out[key] = val if val in ALLOWED_STRICTNESS else default
     return out

@@ -6,7 +6,7 @@ PUT /api/settings  → 局部更新（未知键忽略），返回保存后的完
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
-from ..settings import ALLOWED_MODELS, ALLOWED_PERSONAS, ALLOWED_TTS_ENGINES, load_settings, save_settings
+from ..settings import ALLOWED_MODELS, ALLOWED_PERSONAS, ALLOWED_TTS_ENGINES, TTS_VOICES, UI_THEMES, load_settings, save_settings
 
 router = APIRouter(prefix="/api", tags=["settings"])
 
@@ -22,6 +22,8 @@ class SettingsUpdate(BaseModel):
     temperature: float | None = None
     max_tokens: int | None = None
     tts_engine: str | None = None
+    tts_voice: str | None = None
+    ui_theme: str | None = None
     json_strictness: str | None = None
 
 
@@ -35,6 +37,8 @@ def get_settings() -> dict:
             "personas": sorted(ALLOWED_PERSONAS),
             "models": ALLOWED_MODELS,
             "tts_engines": sorted(ALLOWED_TTS_ENGINES),
+            "tts_voices": TTS_VOICES,
+            "ui_themes": UI_THEMES,
             "json_strictness": ["严格", "宽松"],
             "subjects": ["数学", "物理", "化学", "英语", "语文", "其他"],
         },

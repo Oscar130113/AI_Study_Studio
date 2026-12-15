@@ -11,7 +11,7 @@ from sqlalchemy import inspect, text
 
 from .config import CORS_ORIGINS, STORAGE_DIR
 from .database import Base, engine
-from .routers import global_chat, materials, plan, quiz, search, settings, tts, tts_studio
+from .routers import companion, global_chat, materials, plan, quiz, search, settings, tts, tts_studio, tts_sync
 
 # 首次启动时建表（生产环境建议改用 Alembic 迁移）
 Base.metadata.create_all(bind=engine)
@@ -53,6 +53,8 @@ app.include_router(plan.router)
 app.include_router(tts.router)
 app.include_router(search.router)
 app.include_router(global_chat.router)
+app.include_router(tts_sync.router)
+app.include_router(companion.router)
 app.include_router(tts_studio.router)
 app.include_router(settings.router)
 

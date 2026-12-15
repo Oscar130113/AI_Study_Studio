@@ -140,6 +140,20 @@ async function main() {
     return {
       // react-pdf 挂载标记
       pdfDocument: q(".react-pdf__Document"),
+      listEl: (() => {
+        const d = document.querySelector(".react-pdf__Document > div");
+        if (!d) return null;
+        const cs = getComputedStyle(d);
+        return { cls: d.className.slice(0, 40), h: Math.round(d.getBoundingClientRect().height), overflow: cs.overflowY, childCount: d.children.length };
+      })(),
+      docEl: (() => {
+        const d = document.querySelector(".react-pdf__Document");
+        if (!d) return null;
+        const cs = getComputedStyle(d);
+        return { h: Math.round(d.getBoundingClientRect().height), overflow: cs.overflowY, display: cs.display };
+      })(),
+      realPages: q(".react-pdf__Page"),
+      placeholders: q(".pdf-page-placeholder"),
       pdfPage: q(".react-pdf__Page"),
       canvas: q(".react-pdf__Page__canvas"),
       textLayer: q(".react-pdf__Page__textContent, .react-pdf__textLayer"),

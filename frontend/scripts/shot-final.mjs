@@ -1,0 +1,15 @@
+import { chromium } from "@playwright/test";
+const browser = await chromium.launch({ headless: false });
+const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
+await page.goto("http://localhost:5173/settings", { waitUntil: "networkidle" });
+await page.waitForTimeout(700);
+await page.screenshot({ path: "debug-shots/skill-settings.png" });
+await page.goto("http://localhost:5173/material/3/pdf", { waitUntil: "networkidle" });
+await page.waitForSelector(".react-pdf__Page__canvas", { timeout: 30000 });
+await page.waitForTimeout(800);
+await page.screenshot({ path: "debug-shots/skill-reader.png" });
+await page.goto("http://localhost:5173/home", { waitUntil: "networkidle" });
+await page.waitForTimeout(700);
+await page.screenshot({ path: "debug-shots/skill-home.png" });
+await browser.close();
+console.log("[shot] 3 screenshots saved");

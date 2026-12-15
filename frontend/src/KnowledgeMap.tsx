@@ -78,7 +78,7 @@ export default function KnowledgeMap({
           top: "4%",
           left: "4%",
           bottom: "4%",
-          right: "10%",
+          right: "14%",
           lineStyle: {
             color: "#e9e7e4",
             width: 1.5,
@@ -94,8 +94,8 @@ export default function KnowledgeMap({
             borderRadius: 4,
             borderColor: "#e9e7e4",
             borderWidth: 1,
-            // 最多约 8 个中文字（8×12px=96px + padding），防横向撑长
-            width: 96,
+            // 宽画布下放宽到 11 个中文字，仍截断防爆长
+            width: 132,
             overflow: "truncate",
           },
           leaves: {
@@ -127,10 +127,10 @@ export default function KnowledgeMap({
           },
           // 每层独立样式：浅层信息更重要，标签更宽
           levels: [
-            { depth: 0, label: { width: 110, fontWeight: 600, fontSize: 13 } },
-            { depth: 1, label: { width: 100 } },
-            { depth: 2, label: { width: 96 } },
-            { depth: 3, label: { width: 96 } },
+            { depth: 0, label: { width: 140, fontWeight: 600, fontSize: 13 } },
+            { depth: 1, label: { width: 130 } },
+            { depth: 2, label: { width: 124 } },
+            { depth: 3, label: { width: 120 } },
           ],
           // 展开时标签重叠则自动隐藏后者（防上下挤压重叠）
           labelLayout: { hideOverlap: true },

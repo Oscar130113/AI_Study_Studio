@@ -85,7 +85,7 @@ async function main() {
   await page.screenshot({ path: `${SHOT_DIR}/final-page85.png` });
 
   // ── 伴读联动：开始伴读 → 左面板段 + 荧光笔 + 字幕（左栏内） ──
-  await page.locator(".pdf-toolbar .btn.primary").first().click();
+  await page.locator(".pdf-start-btn").click();
   for (let w = 0; w < 5; w += 1) {
     await page.waitForTimeout(30000);
     const snap = await page.evaluate(() => ({

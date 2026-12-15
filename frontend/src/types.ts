@@ -2,6 +2,8 @@
 export interface Material {
   id: number;
   original_name: string;
+  /** 展示名：AI 提取的书名或用户重命名后的名称；空则回落 original_name。 */
+  display_name: string;
   size: number;
   content_type: string;
   extension: string;
@@ -107,7 +109,7 @@ export interface PlanTask {
   day: number;
   task_type: "review" | "redo_wrong" | "quiz";
   title: string;
-  payload?: { node_title?: string; wrong_count?: number };
+  payload?: { node_title?: string; wrong_count?: number; est_minutes?: number };
   done: boolean;
   done_at: string | null;
 }

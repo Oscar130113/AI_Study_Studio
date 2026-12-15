@@ -5,6 +5,7 @@ import FlashcardPanel from "./FlashcardPanel";
 
 // PDF 渲染含 pdfjs（体积大），切到伴读视图才加载
 const PdfReader = lazy(() => import("./PdfReader"));
+const PdfErrorBoundary = lazy(() => import("./PdfErrorBoundary"));
 import QuizPanel from "./QuizPanel";
 import SpeakButton from "./SpeakButton";
 import TypedQuizPanel from "./TypedQuizPanel";
@@ -101,14 +102,16 @@ export default function TutorDoc({
             />
           )}
           {view === "pdf" && (
-            <Suspense fallback={<div className="quiz-loading">PDF 阅读器加载中…</div>}>
-              <PdfReader
-                materialId={materialId}
-                materialName={materialName}
-                node={node ?? { title: nodeTitle, page: 1 }}
-                onClose={() => setView("chat")}
-              />
-            </Suspense>
+            <PdfErrorBoundary onExit={() => setView("chat")}>
+              <Suspense fallback={<div className="quiz-loading">PDF 阅读器加载中…</div>}>
+                <PdfReader
+                  materialId={materialId}
+                  materialName={materialName}
+                  node={node ?? { title: nodeTitle, page: 1 }}
+                  onClose={() => setView("chat")}
+                />
+              </Suspense>
+            </PdfErrorBoundary>
           )}
           {view === "chat" && (
             <div className="doc-body">
@@ -207,7 +210,7 @@ export default function TutorDoc({
                   onClick={() => setView("pdf")}
                   disabled={busy}
                 >
-                  PDF 伴读{node.page ? ` · P${node.page}` : ""}
+                  教材伴读{node.page ? ` · P${node.page}` : ""}
                 </button>
               )}
               <button

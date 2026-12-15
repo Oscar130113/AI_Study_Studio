@@ -147,14 +147,97 @@ export function allWrongQuestions(): Promise<WrongQuestion[]> {
   return request(`${BASE}/wrong-questions`).then((r) => handle<WrongQuestion[]>(r));
 }
 
+// ---- 教材重命名 ----
+
+export function renameMaterial(id: number, displayName: string): Promise<{ id: number; display_name: string }> {
+  return request(`${BASE}/materials/${id}/name`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ display_name: displayName }),
+  }).then((r) => handle<{ id: number; display_name: string }>(r));
+}
+
+// ---- PDF 伴读同步 TTS（真人语音 + 逐词毫秒时间戳）----
+
+export interface TtsBoundary {
+  offset_ms: number;
+  duration_ms: number;
+  text: string;
+}
+
+export interface TtsSyncReply {
+  audio_base64: string;
+  boundaries: TtsBoundary[];
+  duration: number | null;
+  voice: string;
+  voice_label: string;
+}
+
+export function ttsSync(text: string, voice?: string): Promise<TtsSyncReply> {
+  return request(`${BASE}/tts/sync`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text, voice }),
+  }).then((r) => handle<TtsSyncReply>(r));
+}
+
+// ---- 教材伴读（AI 老师边讲边圈画）----
+
+export interface CompanionSegment {
+  narration: string;
+  keyquotes: string[];
+  audio_base64?: string;
+  boundaries?: TtsBoundary[];
+  duration?: number | null;
+}
+
+export interface CompanionReply {
+  page: number;
+  voice: string;
+  subject_hint: string;
+  segments: CompanionSegment[];
+  total_pages: number;
+}
+
+export function companion(materialId: number, page: number): Promise<CompanionReply> {
+  return request(`${BASE}/materials/${materialId}/companion`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ page }),
+  }).then((r) => handle<CompanionReply>(r));
+}
+
+// ---- 全局问答 ----
+
+export function globalChat(
+  newMessage: string,
+  history: { role: "user" | "assistant"; content: string }[],
+): Promise<{ answer: string }> {
+  return request(`${BASE}/chat/global`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ new_message: newMessage, history }),
+  }).then((r) => handle<{ answer: string }>(r));
+}
+
 // ---- 学习计划 ----
 
 /** 生成学习计划（调 DeepSeek，耗时较长）。 */
-export function generatePlan(materialId: number, durationDays: number): Promise<{ plan: StudyPlan }> {
+export function generatePlan(
+  materialId: number,
+  durationDays: number,
+  dailyMinutes: number = 30,
+  preference: "weak_first" | "progress_first" = "weak_first",
+): Promise<{ plan: StudyPlan }> {
   return request(`${BASE}/materials/${materialId}/plan`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ material_id: materialId, duration_days: durationDays }),
+    body: JSON.stringify({
+      material_id: materialId,
+      duration_days: durationDays,
+      daily_minutes: dailyMinutes,
+      preference,
+    }),
   }).then((r) => handle<{ plan: StudyPlan }>(r));
 }
 

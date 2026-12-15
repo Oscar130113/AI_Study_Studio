@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { FluidPill, PressButton } from "./motion/components";
 
 /** 后端返回的设置结构与可选项。 */
 interface Settings {
@@ -11,6 +12,8 @@ interface Settings {
   max_tokens: number;
   tts_engine: string;
   json_strictness: string;
+  tts_voice: string;
+  ui_theme: string;
 }
 
 interface Options {
@@ -19,6 +22,8 @@ interface Options {
   tts_engines: string[];
   json_strictness: string[];
   subjects: string[];
+  tts_voices: Record<string, string>;
+  ui_themes: Record<string, string>;
 }
 
 const EMPTY: Settings = {
@@ -31,6 +36,8 @@ const EMPTY: Settings = {
   max_tokens: 4096,
   tts_engine: "edge-tts",
   json_strictness: "宽松",
+  tts_voice: "zh-CN-XiaoxiaoNeural",
+  ui_theme: "notion",
 };
 
 /**
@@ -88,6 +95,30 @@ export default function SettingsPage() {
     }
   }
 
+  /** 用所选音色试听一句（走 /api/tts/sync，真人语音 + 当前语速）。 */
+  async function previewVoice() {
+    setError(null);
+    try {
+      const res = await fetch("/api/tts/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: `${settings.nickname}你好，我是你的 AI 老师。`, voice: settings.tts_voice }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        throw new Error(body?.detail ?? `试听失败（${res.status}）`);
+      }
+      const data = await res.json();
+      const audio = previewAudioRef.current ?? new Audio();
+      previewAudioRef.current = audio;
+      audio.src = `data:audio/mpeg;base64,${data.audio_base64}`;
+      audio.playbackRate = settings.tts_rate;
+      await audio.play();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }
+
   /** 用当前语速试听一句（走 tts-studio，真实验证引擎与速率）。 */
   async function preview() {
     setError(null);
@@ -115,6 +146,13 @@ export default function SettingsPage() {
     }
   }
 
+  // 恢复默认（危险组）：写入默认值并保存
+  const resetDefaults = async () => {
+    if (!window.confirm("恢复全部设置为默认值？此操作立即生效。")) return;
+    setSettings({ ...EMPTY });
+    await save();
+  };
+
   return (
     <section className="page-card settings-page">
       <header className="page-head">
@@ -122,95 +160,144 @@ export default function SettingsPage() {
         <p>称呼与性格会影响 AI 的每一句讲解；高级设置即时生效，请谨慎调整</p>
       </header>
 
-      <div className="settings-tabs">
-        <button
-          className={`settings-tab ${tab === "basic" ? "active" : ""}`}
-          onClick={() => setTab("basic")}
-        >
-          简易设置
-        </button>
-        <button
-          className={`settings-tab ${tab === "advanced" ? "active" : ""}`}
-          onClick={() => setTab("advanced")}
-        >
-          高级设置
-        </button>
-      </div>
+      <FluidPill
+        options={[
+          { value: "basic", label: "简易设置" },
+          { value: "advanced", label: "高级设置" },
+        ]}
+        value={tab}
+        onChange={setTab}
+      />
 
       {tab === "basic" && (
-        <div className="settings-form">
-          <label className="settings-row">
-            <span className="settings-label">你的称呼</span>
-            <input
-              type="text"
-              className="settings-input"
-              value={settings.nickname}
-              maxLength={20}
-              onChange={(e) => patch("nickname", e.target.value)}
-              placeholder="同学"
-            />
-            <span className="settings-hint">AI 会在讲解开头称呼你</span>
-          </label>
-
-          <label className="settings-row">
-            <span className="settings-label">老师性格</span>
-            <select
-              className="settings-input"
-              value={settings.persona}
-              onChange={(e) => patch("persona", e.target.value)}
-            >
-              {(options?.personas ?? ["温柔鼓励型"]).map((p) => (
-                <option key={p} value={p}>
-                  {p}
-                </option>
-              ))}
-            </select>
-            <span className="settings-hint">影响讲解语气与纠错方式</span>
-          </label>
-
-          <div className="settings-row">
-            <span className="settings-label">朗读语速</span>
-            <div className="settings-slider-row">
+        <>
+          {/* 组 1：个人与老师（单项保存，左右排，扫描效率优先） */}
+          <section className="settings-group">
+            <h2 className="settings-group-title">个人与老师</h2>
+            <div className="settings-line">
+              <div className="settings-line-text">
+                <span className="settings-label">你的称呼</span>
+                <span className="settings-hint">AI 会在讲解开头称呼你</span>
+              </div>
               <input
-                type="range"
-                min={0.5}
-                max={2}
-                step={0.05}
-                value={settings.tts_rate}
-                onChange={(e) => patch("tts_rate", Number(e.target.value))}
-                className="settings-slider"
+                type="text"
+                className="settings-input"
+                value={settings.nickname}
+                maxLength={20}
+                onChange={(e) => patch("nickname", e.target.value)}
+                placeholder="同学"
               />
-              <span className="settings-slider-val">{settings.tts_rate.toFixed(2)}×</span>
-              <button className="btn ghost" onClick={() => void preview()}>
-                试听
-              </button>
             </div>
-            <span className="settings-hint">作用于所有语音朗读与 PDF 伴读</span>
-          </div>
+            <div className="settings-line">
+              <div className="settings-line-text">
+                <span className="settings-label">老师性格</span>
+                <span className="settings-hint">影响讲解语气与纠错方式</span>
+              </div>
+              <select
+                className="settings-input"
+                value={settings.persona}
+                onChange={(e) => patch("persona", e.target.value)}
+              >
+                {(options?.personas ?? ["温柔鼓励型"]).map((p) => (
+                  <option key={p} value={p}>{p}</option>
+                ))}
+              </select>
+            </div>
+            <div className="settings-line">
+              <div className="settings-line-text">
+                <span className="settings-label">老师声音</span>
+                <span className="settings-hint">PDF 伴读与讲解朗读使用该真人音色</span>
+              </div>
+              <div className="settings-line-control">
+                <select
+                  className="settings-input"
+                  value={settings.tts_voice}
+                  onChange={(e) => patch("tts_voice", e.target.value)}
+                >
+                  {Object.entries(options?.tts_voices ?? { "zh-CN-XiaoxiaoNeural": "晓晓（温柔女声）" }).map(
+                    ([value, label]) => (
+                      <option key={value} value={value}>{label}</option>
+                    ),
+                  )}
+                </select>
+                <button className="btn ghost" onClick={() => void previewVoice()}>试听</button>
+              </div>
+            </div>
+            <div className="settings-line">
+              <div className="settings-line-text">
+                <span className="settings-label">朗读语速</span>
+                <span className="settings-hint">作用于所有语音朗读与 PDF 伴读</span>
+              </div>
+              <div className="settings-line-control">
+                <div className="settings-slider-row">
+                  <input
+                    type="range"
+                    min={0.5}
+                    max={2}
+                    step={0.05}
+                    value={settings.tts_rate}
+                    onChange={(e) => patch("tts_rate", Number(e.target.value))}
+                    className="settings-slider"
+                  />
+                  <span className="settings-slider-val">{settings.tts_rate.toFixed(2)}×</span>
+                </div>
+                <button className="btn ghost" onClick={() => void preview()}>试听</button>
+              </div>
+            </div>
+          </section>
 
-          <label className="settings-row">
-            <span className="settings-label">偏好学科</span>
-            <select
-              className="settings-input"
-              value={settings.subject}
-              onChange={(e) => patch("subject", e.target.value)}
-            >
-              <option value="">不指定</option>
-              {(options?.subjects ?? ["数学"]).map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
-            <span className="settings-hint">AI 出题与举例会偏向该学科场景</span>
-          </label>
-        </div>
+          {/* 组 2：界面与学科 */}
+          <section className="settings-group">
+            <h2 className="settings-group-title">界面与学科</h2>
+            <div className="settings-line">
+              <div className="settings-line-text">
+                <span className="settings-label">界面主题</span>
+                <span className="settings-hint">全局配色 / 字体 / 圆角风格，保存后跨页面生效</span>
+              </div>
+              <select
+                className="settings-input"
+                value={settings.ui_theme}
+                onChange={(e) => {
+                  patch("ui_theme", e.target.value);
+                  const theme = e.target.value;
+                  localStorage.setItem("ui_theme", theme);
+                  if (theme === "notion") document.documentElement.removeAttribute("data-theme");
+                  else document.documentElement.setAttribute("data-theme", theme);
+                }}
+              >
+                {Object.entries(options?.ui_themes ?? { notion: "默认（Notion 风格）" }).map(([value, label]) => (
+                  <option key={value} value={value}>{label}</option>
+                ))}
+              </select>
+            </div>
+            <div className="settings-line">
+              <div className="settings-line-text">
+                <span className="settings-label">偏好学科</span>
+                <span className="settings-hint">AI 出题与举例会偏向该学科场景</span>
+              </div>
+              <select
+                className="settings-input"
+                value={settings.subject}
+                onChange={(e) => patch("subject", e.target.value)}
+              >
+                <option value="">不指定</option>
+                {(options?.subjects ?? ["数学"]).map((s) => (
+                  <option key={s} value={s}>{s}</option>
+                ))}
+              </select>
+            </div>
+          </section>
+        </>
       )}
 
       {tab === "advanced" && (
-        <div className="settings-form">
-          <label className="settings-row">
-            <span className="settings-label">模型</span>
+        <section className="settings-group">
+          <h2 className="settings-group-title">AI 引擎</h2>
+          <div className="settings-line">
+            <div className="settings-line-text">
+              <span className="settings-label">模型</span>
+              <span className="settings-hint">R1 更慢但推理更强，适合数学推导</span>
+            </div>
             <select
               className="settings-input"
               value={settings.model}
@@ -218,17 +305,16 @@ export default function SettingsPage() {
             >
               {Object.entries(options?.models ?? { "deepseek-chat": "DeepSeek-V3" }).map(
                 ([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
+                  <option key={value} value={value}>{label}</option>
                 ),
               )}
             </select>
-            <span className="settings-hint">R1 更慢但推理更强，适合数学推导</span>
-          </label>
-
-          <div className="settings-row">
-            <span className="settings-label">Temperature</span>
+          </div>
+          <div className="settings-line">
+            <div className="settings-line-text">
+              <span className="settings-label">Temperature</span>
+              <span className="settings-hint">越低越稳定，越高越发散</span>
+            </div>
             <div className="settings-slider-row">
               <input
                 type="range"
@@ -241,11 +327,12 @@ export default function SettingsPage() {
               />
               <span className="settings-slider-val">{settings.temperature.toFixed(2)}</span>
             </div>
-            <span className="settings-hint">越低越稳定，越高越发散</span>
           </div>
-
-          <label className="settings-row">
-            <span className="settings-label">Max Tokens</span>
+          <div className="settings-line">
+            <div className="settings-line-text">
+              <span className="settings-label">Max Tokens</span>
+              <span className="settings-hint">单次回答的最大长度</span>
+            </div>
             <input
               type="number"
               className="settings-input"
@@ -255,11 +342,12 @@ export default function SettingsPage() {
               value={settings.max_tokens}
               onChange={(e) => patch("max_tokens", Number(e.target.value) || 4096)}
             />
-            <span className="settings-hint">单次回答的最大长度</span>
-          </label>
-
-          <label className="settings-row">
-            <span className="settings-label">TTS 引擎</span>
+          </div>
+          <div className="settings-line">
+            <div className="settings-line-text">
+              <span className="settings-label">TTS 引擎</span>
+              <span className="settings-hint">本地引擎需部署在 127.0.0.1:9880</span>
+            </div>
             <select
               className="settings-input"
               value={settings.tts_engine}
@@ -271,35 +359,46 @@ export default function SettingsPage() {
                 </option>
               ))}
             </select>
-            <span className="settings-hint">本地引擎需部署在 127.0.0.1:9880</span>
-          </label>
-
-          <label className="settings-row">
-            <span className="settings-label">JSON 容错等级</span>
+          </div>
+          <div className="settings-line">
+            <div className="settings-line-text">
+              <span className="settings-label">JSON 容错等级</span>
+              <span className="settings-hint">宽松 = 自动修复截断/转义；严格 = 只做基本解析（调试用）</span>
+            </div>
             <select
               className="settings-input"
               value={settings.json_strictness}
               onChange={(e) => patch("json_strictness", e.target.value)}
             >
               {(options?.json_strictness ?? ["宽松"]).map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
+                <option key={s} value={s}>{s}</option>
               ))}
             </select>
-            <span className="settings-hint">
-              宽松 = 自动修复截断/转义；严格 = 只做基本解析（调试用）
-            </span>
-          </label>
-        </div>
+          </div>
+        </section>
       )}
+
+      {/* 危险区：与常规设置隔开（视觉上红色系、独立分组） */}
+      <section className="settings-group settings-danger">
+        <h2 className="settings-group-title">危险操作</h2>
+        <div className="settings-line">
+          <div className="settings-line-text">
+            <span className="settings-label">恢复默认设置</span>
+            <span className="settings-hint">全部设置回到出厂值，立即生效且不可撤销</span>
+          </div>
+          <button className="btn ghost danger" onClick={() => void resetDefaults()}>
+            恢复默认
+          </button>
+        </div>
+        <p className="settings-danger-note">删除教材请在对应教材的概览页操作（会同时删除其知识树与错题记录）。</p>
+      </section>
 
       {error && <div className="error">{error}</div>}
 
       <div className="settings-footer">
-        <button className="btn primary" onClick={() => void save()} disabled={saving}>
+        <PressButton className="btn primary" onClick={() => void save()} disabled={saving}>
           {saving ? "保存中…" : "保存设置"}
-        </button>
+        </PressButton>
         {saved && <span className="settings-saved">已保存，讲解/测评即时生效</span>}
       </div>
     </section>

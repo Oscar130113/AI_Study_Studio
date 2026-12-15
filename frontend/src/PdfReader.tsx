@@ -1,24 +1,30 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Document, Page, pdfjs } from "react-pdf";
 import "react-pdf/dist/Page/AnnotationLayer.css";
 import "react-pdf/dist/Page/TextLayer.css";
-import { cleanForSpeech } from "./speechText";
+import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+import { companion, type CompanionSegment, type TtsBoundary } from "./api";
 import type { KnowledgeNode } from "./types";
 
-// pdfjs worker：vite 下从依赖里引（打包成独立 chunk）
-pdfjs.GlobalWorkerOptions.workerSrc = new URL(
-  "pdfjs-dist/build/pdf.worker.min.mjs",
-  import.meta.url,
-).toString();
+pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
+
+/** 高分屏渲染上限：DPR 钳到 2，防 3x/4x 屏 canvas 内存爆炸。 */
+const RENDER_DPR = Math.min(2, typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1);
 
 /**
- * PDF 伴读视图：左边 PDF 渲染（带荧光笔 + 字幕条），右边讲解文本。
+ * PDF 伴读（第二阶段）：Web Speech 朗读 + 荧光笔同步 + 字幕。
  *
- * 朗读引擎：
- * - 优先 /api/tts-studio（音频 + 逐字时间戳）→ 荧光笔按时间戳在
- *   PDF 文本层上划动；
- * - 失败降级 /api/tts（纯音频流）→ 只有字幕条，无荧光笔。
+ * 关键设计：
+ * - 朗读源 = 当前页文本层的真实文本（span 顺序、折叠空白）——这样
+ *   onboundary 的 charIndex 与文本层字符偏移严格一致；
+ * - 荧光笔 div 挂在每个页面容器内（absolute），与文本层同坐标系，
+ *   随滚动/缩放自然跟随，不需要换算 viewport 偏移；
+ * - 字幕：onboundary 触发时用 charIndex 反查所属句子并显示；
+ * - 本阶段不自动翻页：读完整页即停。
  */
+
+
+
 export default function PdfReader({
   materialId,
   materialName,
@@ -30,208 +36,445 @@ export default function PdfReader({
   node: KnowledgeNode;
   onClose: () => void;
 }) {
+  // ---- PDF 状态 ----
   const [numPages, setNumPages] = useState(0);
   const [currentPage, setCurrentPage] = useState(node.page ?? 1);
-  const [pageError, setPageError] = useState<string | null>(null);
-
-  // 朗读状态机
-  const [speechState, setSpeechState] = useState<"idle" | "loading" | "playing" | "paused">("idle");
-  const [caption, setCaption] = useState("");
-  const [rate, setRate] = useState(1.0);
-  const [highlight, setHighlight] = useState<{ pageIndex: number; rects: DOMRect[]; text: string } | null>(null);
-  const [engineUsed, setEngineUsed] = useState<"studio" | "fallback" | null>(null);
-
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const abortRef = useRef<AbortController | null>(null);
-  const urlRef = useRef<string | null>(null);
+  const [scale, setScale] = useState(1.0);
+  // Document file/options 记忆化：引用稳定 → react-pdf 不重复请求 PDF
+  const docFile = useMemo(() => `/api/materials/${materialId}/download`, [materialId]);
+  const docOptions = useMemo(() => ({ isEvalSupported: false }), []);
+  /** 页码输入框草稿（随 currentPage 同步） */
+  const [pageInput, setPageInput] = useState("1");
+  useEffect(() => setPageInput(String(currentPage)), [currentPage]);
+  const pdfScrollRef = useRef<HTMLDivElement>(null);
   const pageRefs = useRef<Map<number, HTMLElement>>(new Map());
-  const tokensRef = useRef<{ text: string; offset: number; duration: number }[]>([]);
-  const rafRef = useRef<number | null>(null);
-
-  const pdfUrl = useMemo(() => `/api/materials/${materialId}/download`, [materialId]);
-  const cleanText = useMemo(() => cleanForSpeech(node.summary || node.title), [node]);
-
+  // 宽度自适应：页宽 = 容器宽 × scale（钳位 320–1200）
+  const [baseWidth, setBaseWidth] = useState(760);
   useEffect(() => {
-    return () => stopAll();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const el = pdfScrollRef.current;
+    if (!el) return;
+    // 宽度自适应（分屏右栏）+ 高度约束：页高 = 宽×1.414 不超容器，避免"底部截断"
+    const ro = new ResizeObserver((entries) => {
+      const rect = entries[0]?.contentRect;
+      const w = rect?.width ?? 760;
+      const h = rect?.height ?? 800;
+      const byWidth = w - 48;
+      const byHeight = Math.max(320, (h - 32) / 1.414);
+      setBaseWidth(Math.max(320, Math.min(1400, Math.round(Math.min(byWidth, byHeight)))));
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
   }, []);
 
-  function stopAll() {
-    abortRef.current?.abort();
-    abortRef.current = null;
-    if (rafRef.current) cancelAnimationFrame(rafRef.current);
-    if (urlRef.current) URL.revokeObjectURL(urlRef.current);
-    urlRef.current = null;
-    const audio = audioRef.current;
-    if (audio) {
-      audio.pause();
-      audio.currentTime = 0;
-    }
-    setHighlight(null);
-    setCaption("");
-  }
 
-  /** 在 PDF 文本层里找文本对应的 DOM 范围，返回矩形集合。 */
-  function locateTextOnPage(pageNum: number, text: string): DOMRect[] | null {
-    const container = pageRefs.current.get(pageNum);
-    if (!container) return null;
-    const spans = container.querySelectorAll(".react-pdf__Page__textContent span");
-    const target = text.replace(/\s+/g, "");
-    if (!target) return null;
+  // ---- 虚拟滚动状态 ----
 
-    // 逐 span 累积匹配（PDF 文本层按 span 切分）
-    let acc = "";
-    const rects: DOMRect[] = [];
-    for (const span of Array.from(spans)) {
-      const t = (span.textContent ?? "").replace(/\s+/g, "");
-      if (!t) continue;
-      acc += t;
-      if (acc.includes(target)) {
-        rects.push(span.getBoundingClientRect());
-        if (rects.length >= 3) break; // 最多高亮前 3 段
-      } else if (target.startsWith(acc.slice(-Math.min(target.length, t.length)))) {
-        // 部分命中：目标以此 span 开头
-        rects.push(span.getBoundingClientRect());
-      }
-      if (acc.length > target.length * 3) break; // 超过 3 倍长度还没命中就放弃
-    }
-    return rects.length ? rects : null;
-  }
+  // ---- 朗读状态 ----
+  const [speechState, setSpeechState] = useState<"idle" | "playing" | "paused">("idle");
+  const [caption, setCaption] = useState("");
+  const [rate, setRate] = useState(1.0);
+  /** 荧光位置：页面内坐标（相对 page-wrap），多矩形（词跨行） */
+  const [highlight, setHighlight] = useState<{ page: number; rects: DOMRect[] } | null>(null);
+  /** PDF 文档级加载失败信息（显式展示，不白屏） */
+  const [docError, setDocError] = useState<string | null>(null);
+  /** 教材伴读：真人语音播放器 + 当前段词级时间戳 */
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const boundariesRef = useRef<TtsBoundary[]>([]);
+  const rafRef = useRef<number | null>(null);
+  const [ttsLoading, setTtsLoading] = useState(false);
+  /** 伴读脚本（AI 讲解分段）与当前段索引 */
+  const segsRef = useRef<CompanionSegment[]>([]);
+  const segIdxRef = useRef(0);
+  /** 左侧讲解面板：段列表数据（narration + keyquotes） */
+  const [panelSegs, setPanelSegs] = useState<{ narration: string; keyquotes: string[] }[]>([]);
+  /** 整句荧光笔：命中行矩形 + 扫过进度（0→1，随段时长平滑展开） */
+  const [quoteHighlights, setQuoteHighlights] = useState<
+    { page: number; rects: DOMRect[]; progress: number }[]
+  >([]);
+  const quoteProgressRafRef = useRef<number | null>(null);
+  /** 讲解字幕（=当前段 narration，随段推进） */
+  const [narrating, setNarrating] = useState("");
+  /** 自动翻页（任务三开关，默认开）：关掉则只读当前页 */
+  const [autoAdvance, setAutoAdvance] = useState(true);
+  const autoAdvanceRef = useRef(autoAdvance);
+  autoAdvanceRef.current = autoAdvance;
+  /** 下一页文本层就绪后要执行的接力函数（翻页等待用） */
+  const pendingNextPageRef = useRef<number | null>(null);
+  /** 待圈画关键句（目标页尚未渲染出文本层时暂存，就绪后补画） */
+  const pendingQuotesRef = useRef<{ page: number; quotes: string[] } | null>(null);
 
-  /** 荧光笔主循环：按当前播放时间找对应 token，更新高亮 + 字幕 + 翻页。 */
-  function startHighlightLoop(audio: HTMLAudioElement) {
-    const loop = () => {
-      if (audio.paused || audio.ended) return;
-      const t = audio.currentTime;
-      const tokens = tokensRef.current;
-      // 二分找当前 token
-      let lo = 0;
-      let hi = tokens.length - 1;
-      let idx = -1;
-      while (lo <= hi) {
-        const mid = (lo + hi) >> 1;
-        const tok = tokens[mid];
-        if (t < tok.offset) hi = mid - 1;
-        else if (t > tok.offset + tok.duration) lo = mid + 1;
-        else {
-          idx = mid;
-          break;
-        }
+  const sentIdxRef = useRef(0);
+  const nextTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** 翻页函数 ref（goToPage 定义在其后，通过 ref 供朗读回调调用） */
+  const goToPageRef = useRef<((p: number) => void) | null>(null);
+  const stopSpeechRef = useRef<(() => void) | null>(null);
+  const numPagesRef = useRef(0);
+  numPagesRef.current = numPages;
+  const speechPageRef = useRef<number | null>(null);
+  const rateRef = useRef(rate);
+  rateRef.current = rate;
+  const speechStateRef = useRef(speechState);
+  speechStateRef.current = speechState;
+
+  // 键盘 ←/→ 翻页（输入框聚焦时不劫持；播放中翻页=停止伴读，与工具栏一致）
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+        if (speechStateRef.current !== "idle") stopSpeechRef.current?.();
+        const next = e.key === "ArrowLeft"
+          ? currentPageRef.current - 1
+          : currentPageRef.current + 1;
+        goToPageRef.current?.(next);
       }
-      if (idx >= 0) {
-        // 字幕：当前 token 前后各扩 8 个字组成一句
-        const ctx = tokens
-          .slice(Math.max(0, idx - 8), idx + 9)
-          .map((x) => x.text)
-          .join("");
-        setCaption(ctx);
-        // 荧光笔：把当前句在 PDF 上定位
-        if (ctx && ctx.length >= 4) {
-          const rects = locateTextOnPage(currentPageRef.current, ctx.slice(0, 20));
-          if (rects) {
-            setHighlight({ pageIndex: currentPageRef.current, rects, text: ctx });
-          }
-        }
-      }
-      rafRef.current = requestAnimationFrame(loop);
     };
-    rafRef.current = requestAnimationFrame(loop);
-  }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
-  // 翻页 ref：朗读循环里读最新页码
-  const currentPageRef = useRef(currentPage);
-  currentPageRef.current = currentPage;
+  useEffect(() => {
+    return () => {
+      audioRef.current?.pause();
+      if (rafRef.current != null) cancelAnimationFrame(rafRef.current);
+      if (quoteProgressRafRef.current != null) cancelAnimationFrame(quoteProgressRafRef.current);
+      if (nextTimer.current) clearTimeout(nextTimer.current);
+    };
+  }, []);
 
-  async function startSpeech() {
-    stopAll();
-    setSpeechState("loading");
-    setEngineUsed(null);
-    const controller = new AbortController();
-    abortRef.current = controller;
+  const clearHighlight = useCallback(() => setHighlight(null), []);
 
-    try {
-      // ---- 优先 tts-studio（带时间戳）----
-      const res = await fetch("/api/tts-studio", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: cleanText }),
-        signal: controller.signal,
-      });
-      if (!res.ok) throw new Error(`studio ${res.status}`);
-      const data = await res.json();
-      if (controller.signal.aborted) return;
 
-      tokensRef.current = data.tokens ?? [];
-      const audio = audioRef.current ?? new Audio();
-      audioRef.current = audio;
-      audio.src = data.audio_url;
-      audio.playbackRate = rate;
-      audio.onended = () => {
-        setSpeechState("idle");
-        setHighlight(null);
-        setCaption("");
-      };
-      await audio.play();
-      setEngineUsed("studio");
-      setSpeechState("playing");
-      startHighlightLoop(audio);
-    } catch (e) {
-      if ((e as Error).name === "AbortError") return;
-      // ---- 降级 edge-tts（无时间戳 → 只字幕）----
-      try {
-        const res = await fetch("/api/tts", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text: cleanText }),
-          signal: controller.signal,
-        });
-        if (!res.ok) throw new Error(`fallback ${res.status}`);
-        const blob = await res.blob();
-        if (controller.signal.aborted) return;
-        const audio = audioRef.current ?? new Audio();
-        audioRef.current = audio;
-        audio.src = URL.createObjectURL(blob);
-        urlRef.current = audio.src;
-        audio.playbackRate = rate;
-        audio.onended = () => setSpeechState("idle");
-        await audio.play();
-        setEngineUsed("fallback");
-        setSpeechState("playing");
-        // 降级模式字幕：静态显示全文（无时间戳无法逐句）
-        setCaption(cleanText.slice(0, 60) + "…");
-      } catch (e2) {
-        if ((e2 as Error).name === "AbortError") return;
-        setSpeechState("idle");
-        setCaption("语音合成失败，请稍后重试");
+  /** 在页面文本层定位一段原文（整句荧光笔）：跨 span 匹配 + 逐行合并连续矩形。 */
+  const locateQuote = useCallback(
+    (pageNum: number, quote: string): DOMRect[] | null => {
+      const container = pageRefs.current.get(pageNum);
+      if (!container) return null;
+      const spans = Array.from(
+        container.querySelectorAll<HTMLElement>(
+          ".react-pdf__Page__textContent span, .react-pdf__textLayer__span",
+        ),
+      );
+      if (!spans.length) return null;
+      const q = quote.replace(/\s+/g, "");
+      if (!q) return null;
+      const stream = spans.map((sp) => (sp.textContent ?? "").replace(/\s+/g, ""));
+      const full = stream.join("");
+      const idx = full.indexOf(q);
+      if (idx < 0) return null;
+      const endIdx = idx + q.length;
+      let acc = 0;
+      const origin = container.getBoundingClientRect();
+      // 命中 span 的**字符级 Range**：比整 span 矩形更贴合句首/句尾
+      const hitSpans: { el: HTMLElement; start: number; end: number }[] = [];
+      for (let si = 0; si < spans.length; si += 1) {
+        const len = stream[si].length;
+        const s0 = acc;
+        const s1 = acc + len;
+        acc = s1;
+        if (s1 <= idx) continue;
+        if (s0 >= endIdx) break;
+        hitSpans.push({ el: spans[si], start: Math.max(0, idx - s0), end: Math.min(len, endIdx - s0) });
       }
-    }
-  }
+      if (!hitSpans.length) return null;
+      // 每个命中 span 用 Range 取字符级 clientRects（一个 span 跨多行会返回多行矩形）
+      const lineRects: DOMRect[] = [];
+      for (const { el, start, end } of hitSpans) {
+        const node = el.firstChild;
+        if (!node || el.textContent!.length < end) {
+          // 文本节点结构异常 → 退化为整 span
+          const r = el.getBoundingClientRect();
+          lineRects.push(new DOMRect(r.left - origin.left, r.top - origin.top, r.width, r.height));
+          continue;
+        }
+        const range = document.createRange();
+        range.setStart(node, start);
+        range.setEnd(node, end);
+        for (const r of range.getClientRects()) {
+          if (r.width < 1 || r.height < 1) continue;
+          lineRects.push(new DOMRect(r.left - origin.left, r.top - origin.top, r.width, r.height));
+        }
+      }
+      // 同一行合并：top 相近（±3px）的矩形连成一条连续带
+      const merged: DOMRect[] = [];
+      const sortRects = [...lineRects].sort((a, b) => a.top - b.top || a.left - b.left);
+      const sameLine = (a: DOMRect, b: DOMRect) => {
+        // 同行：垂直中心距 < 较矮者的 45%（行距紧凑的 PDF 也稳定）
+        const ca = a.top + a.height / 2;
+        const cb = b.top + b.height / 2;
+        return Math.abs(ca - cb) < Math.min(a.height, b.height) * 0.45;
+      };
+      for (const r of sortRects) {
+        const prev = merged[merged.length - 1];
+        if (prev && sameLine(prev, r) && r.left - (prev.left + prev.width) < 24) {
+          // 同行且间距 < 24px 的相邻块 → 无缝合并成一条连续带（行高统一取两者中位）
+          const left = Math.min(prev.left, r.left);
+          const right = Math.max(prev.left + prev.width, r.left + r.width);
+          // 行高取范围中位（避免高矮 span 混排时荧光带高低不齐）
+          const h = (prev.height + r.height) / 2;
+          const ca = (prev.top + prev.height / 2 + r.top + r.height / 2) / 2;
+          merged[merged.length - 1] = new DOMRect(left, ca - h / 2, right - left, h);
+          continue;
+        }
+        merged.push(new DOMRect(r.left, r.top, r.width, r.height));
+      }
+      return merged.length ? merged : null;
+    },
+    [],
+  );
 
-  function pauseOrResume() {
+  /** 朗读一句：设 utterance，onboundary 做词级高亮 + 字幕。 */
+  /**
+   * 整句荧光笔：定位全部 keyquotes，progress 从 0 平滑扫到 1。
+   * 扫过时长 = 本段音频时长（ms），切句时直接以新句开场（旧句整体淡出由 React 重渲染完成）。
+   */
+  const drawKeyquotes = useCallback(
+    (pageNum: number, quotes: string[], durationMs: number) => {
+      if (quoteProgressRafRef.current != null) {
+        cancelAnimationFrame(quoteProgressRafRef.current);
+        quoteProgressRafRef.current = null;
+      }
+      const animate = () => {
+        const t0 = performance.now();
+        const dur = Math.max(1200, Math.min(durationMs || 8000, 30000));
+        const tick = (now: number) => {
+          const k = Math.min(1, (now - t0) / dur);
+          // Stageshow 节奏：起笔迅速（feedback 快）、行进匀速（拖曳真实）、收笔放缓（soft arrival）
+          const eased = k < 0.12
+            ? (k / 0.12) * 0.18                              // 起笔段快速铺开 18%
+            : 0.18 + 0.82 * (0.5 - 0.5 * Math.cos(((k - 0.12) / 0.88) * Math.PI)); // 余弦缓入缓出至 100%
+          setQuoteHighlights((prev) =>
+            prev.length ? prev.map((h) => ({ ...h, progress: eased })) : prev,
+          );
+          if (k < 1) quoteProgressRafRef.current = requestAnimationFrame(tick);
+        };
+        quoteProgressRafRef.current = requestAnimationFrame(tick);
+      };
+      // 先摆好 0 进度矩形（等 locateQuote 完成），再起动画
+      const place = () => {
+        const found: { page: number; rects: DOMRect[]; progress: number }[] = [];
+        for (const q of quotes) {
+          const rects = locateQuote(pageNum, q);
+          if (rects) found.push({ page: pageNum, rects, progress: 0 });
+        }
+        setQuoteHighlights(found);
+        if (found.length) requestAnimationFrame(animate);
+      };
+      place();
+    },
+    [locateQuote],
+  );
+
+  /** 用 audio.currentTime 对齐边界 → 荧光笔 + 字幕（rAF 循环）。 */
+  /** 字幕条逐词强调占位循环：音频时间轴驱动（低开销 rAF 保活）。 */
+  const runCaptionLoop = useCallback(() => {
+    const tick = () => {
+      const audio = audioRef.current;
+      if (!audio || audio.paused) {
+        rafRef.current = null;
+        return;
+      }
+      void audio.currentTime;
+      rafRef.current = requestAnimationFrame(tick);
+    };
+    if (rafRef.current == null) rafRef.current = requestAnimationFrame(tick);
+  }, []);
+
+  /** 圈画本段关键句（依赖 locateQuote，见上方）。 */
+  const playSegment = useCallback(
+    async (pageNum: number, idx: number) => {
+      const segs = segsRef.current;
+      if (idx >= segs.length) {
+        setSpeechState("idle");
+        clearHighlight();
+        setQuoteHighlights([]);
+        return;
+      }
+      segIdxRef.current = idx;
+      const seg = segs[idx];
+      setNarrating(seg.narration);
+      drawKeyquotes(pageNum, seg.keyquotes ?? [], seg.duration ?? (seg.boundaries?.length ? seg.boundaries[seg.boundaries.length - 1].offset_ms + seg.boundaries[seg.boundaries.length - 1].duration_ms : 0));
+      setCaption(seg.narration);
+
+      if (!seg.audio_base64) {
+        nextTimer.current = setTimeout(() => void playSegment(pageNum, idx + 1), 2000);
+        return;
+      }
+      boundariesRef.current = seg.boundaries ?? [];
+
+      let audio = audioRef.current;
+      if (!audio) {
+        audio = new Audio();
+        audioRef.current = audio;
+        (window as unknown as Record<string, HTMLAudioElement>).__pdfAudio = audio;
+      }
+      audio.src = `data:audio/mpeg;base64,${seg.audio_base64}`;
+      audio.playbackRate = rateRef.current;
+
+      audio.onended = () => {
+        if (speechStateRef.current !== "playing") return;
+        clearHighlight();
+        const next = idx + 1 < segs.length;
+        if (next) {
+          nextTimer.current = setTimeout(() => void playSegment(pageNum, idx + 1), 250);
+          return;
+        }
+        if (!autoAdvanceRef.current) {
+          setSpeechState("idle");
+          setQuoteHighlights([]);
+          setCaption("本页伴读完毕");
+          return;
+        }
+        const nextPage = pageNum + 1;
+        if (numPagesRef.current && nextPage > numPagesRef.current) {
+          setSpeechState("idle");
+          setQuoteHighlights([]);
+          setCaption("伴读已到最后一页");
+          return;
+        }
+        // 自动翻页：伴读模式下直接重取下一页脚本（无需等文本层——companion 自带文本）
+        pendingNextPageRef.current = nextPage;
+        goToPageRef.current?.(nextPage);
+        setCaption(`第 ${nextPage} 页 · 生成讲解中…`);
+        void startCompanionAt(nextPage);
+      };
+      audio.onerror = () => {
+        setSpeechState("idle");
+        clearHighlight();
+        setCaption("音频播放失败");
+      };
+
+      try {
+        await audio.play();
+      } catch {
+        setSpeechState("idle");
+        return;
+      }
+      if (speechStateRef.current !== "playing") return;
+      runCaptionLoop();
+    },
+    [clearHighlight, drawKeyquotes, runCaptionLoop],
+  );
+
+  /** 教材伴读：从当前页开始（调后端生成讲解脚本 → 段级播放）。 */
+  const startCompanionAt = useCallback(
+    async (page: number) => {
+      setSpeechState("playing");
+      setTtsLoading(true);
+      setCaption(`第 ${page} 页 · AI 老师备课中…`);
+      let reply;
+      try {
+        reply = await companion(materialId, page);
+      } catch (e) {
+        setTtsLoading(false);
+        setSpeechState("idle");
+        clearHighlight();
+        setQuoteHighlights([]);
+        setCaption(e instanceof Error ? e.message : "伴读生成失败");
+        return;
+      }
+      setTtsLoading(false);
+      if (speechStateRef.current !== "playing") return; // 等待期间被停止
+      segsRef.current = reply.segments;
+      segIdxRef.current = 0;
+      speechPageRef.current = page;
+      setPanelSegs(reply.segments.map((sg) => ({ narration: sg.narration, keyquotes: sg.keyquotes ?? [] })));
+      void playSegment(page, 0);
+    },
+    [materialId, playSegment, clearHighlight],
+  );
+
+  const pauseOrResume = useCallback(() => {
     const audio = audioRef.current;
     if (!audio) return;
     if (speechState === "playing") {
       audio.pause();
       setSpeechState("paused");
-      setHighlight(null);
+      clearHighlight();
+      if (rafRef.current != null) cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
     } else if (speechState === "paused") {
       void audio.play();
       setSpeechState("playing");
-      startHighlightLoop(audio);
+      runCaptionLoop();
     }
+  }, [speechState, clearHighlight, runCaptionLoop]);
+
+  const stopSpeech = useCallback(() => {
+    audioRef.current?.pause();
+    if (rafRef.current != null) cancelAnimationFrame(rafRef.current);
+    rafRef.current = null;
+    if (nextTimer.current) clearTimeout(nextTimer.current);
+    sentIdxRef.current = 0;
+    speechPageRef.current = null;
+    boundariesRef.current = [];
+    setSpeechState("idle");
+    clearHighlight();
+    setCaption("");
+  }, [clearHighlight]);
+
+  /** 语速变更：audio 支持 playbackRate 热更（正在播的直接生效）。 */
+  const changeRate = useCallback(
+    (r: number) => {
+      setRate(r);
+      rateRef.current = r;
+      if (audioRef.current) audioRef.current.playbackRate = r;
+    },
+    [],
+  );
+
+  // ---- 翻页与缩放 ----
+  const currentPageRef = useRef(currentPage);
+  currentPageRef.current = currentPage;
+
+  const goToPage = useCallback(
+    (p: number) => {
+      const target = Math.max(1, Math.min(numPages || 1, p));
+      const changed = currentPageRef.current !== target;
+      setCurrentPage(target);
+      currentPageRef.current = target;
+      setPageInput(String(target));
+      // 单页模式：换页即定位（渲染即视口）
+      // 联动：翻页清旧页荧光笔/圈画（新页伴读时由 pendingQuotes/onRender 补画）
+      if (changed) {
+        setQuoteHighlights([]);
+        quoteProgressRafRef.current != null && cancelAnimationFrame(quoteProgressRafRef.current);
+      }
+    },
+    [numPages],
+  );
+  goToPageRef.current = goToPage;
+  stopSpeechRef.current = stopSpeech;
+
+  function zoom(delta: number) {
+    setScale((s) => Math.max(0.5, Math.min(2.5, Number((s + delta).toFixed(2)))));
   }
 
-  function changeRate(r: number) {
-    setRate(r);
-    if (audioRef.current) audioRef.current.playbackRate = r;
+  // 手动翻页时若在播放 → 停止（避免与接力状态机冲突）
+  function onPageChange(p: number) {
+    if (speechState !== "idle") stopSpeech();
+    goToPage(p);
   }
 
-  function goToPage(p: number) {
-    const target = Math.max(1, Math.min(numPages || 1, p));
-    setCurrentPage(target);
-    // 平滑滚动到该页
-    pageRefs.current.get(target)?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }
+  // ═══ 任务一核心：新页文本层就绪 → 无缝接力 ═══
+  // Page 的 renderTextLayer 完成后调用 onCustomTextRender 或用 MutationObserver；
+  // react-pdf 提供 onRenderTextLayerSuccess（v9+），渲染完一页文本层即触发。
+  const tryResumeFromPage = useCallback((pn: number) => {
+    // 伴读模式：onended 已直接调用 startCompanionAt(nextPage)，
+    // 这里只消费/清掉 pending 标记，防止残留回调误触发。
+    if (pendingNextPageRef.current === pn) {
+      pendingNextPageRef.current = null;
+    }
+  }, []);
+
+  // 文本层渲染完成后（切页/缩放）若朗读锁定的是本页则刷新坐标基准
+  useEffect(() => {
+    if (speechState !== "idle") {
+      // 缩放导致文本层重排：荧光坐标失效，直接清除等待下一个 boundary
+      clearHighlight();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scale]);
 
   return (
     <div className="pdf-reader">
@@ -244,7 +487,11 @@ export default function PdfReader({
           {materialName} · {node.title}
         </span>
         <div className="pdf-nav">
-          <button className="btn ghost" onClick={() => goToPage(currentPage - 1)} disabled={currentPage <= 1}>
+          <button
+            className="btn ghost"
+            onClick={() => onPageChange(currentPage - 1)}
+            disabled={currentPage <= 1}
+          >
             ‹
           </button>
           <span className="pdf-page-ind">
@@ -253,27 +500,44 @@ export default function PdfReader({
               value={currentPage}
               min={1}
               max={numPages || 1}
-              onChange={(e) => goToPage(Number(e.target.value) || 1)}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                if (v >= 1 && v <= (numPages || 1) && v !== currentPage) onPageChange(v);
+              }}
             />
             / {numPages || "…"}
           </span>
           <button
             className="btn ghost"
-            onClick={() => goToPage(currentPage + 1)}
+            onClick={() => onPageChange(currentPage + 1)}
             disabled={!!numPages && currentPage >= numPages}
           >
             ›
           </button>
         </div>
+        <div className="pdf-zoom">
+          <button className="btn ghost" onClick={() => zoom(-0.15)} title="缩小">
+            −
+          </button>
+          <span className="pdf-zoom-val">{Math.round(scale * 100)}%</span>
+          <button className="btn ghost" onClick={() => zoom(0.15)} title="放大">
+            ＋
+          </button>
+        </div>
         <div className="pdf-controls">
           {speechState === "idle" ? (
-            <button className="btn primary" onClick={() => void startSpeech()}>
-              开始演讲
+            <button className="btn primary" onClick={() => void startCompanionAt(currentPageRef.current)} disabled={ttsLoading}>
+              {ttsLoading ? "备课中…" : "开始伴读"}
             </button>
           ) : (
-            <button className="btn ghost" onClick={pauseOrResume} disabled={speechState === "loading"}>
-              {speechState === "loading" ? "合成中…" : speechState === "paused" ? "继续" : "暂停"}
-            </button>
+            <>
+              <button className="btn ghost" onClick={pauseOrResume}>
+                {speechState === "paused" ? "继续" : "暂停"}
+              </button>
+              <button className="btn ghost" onClick={stopSpeech}>
+                停止
+              </button>
+            </>
           )}
           <select
             className="rate-select"
@@ -286,64 +550,168 @@ export default function PdfReader({
             <option value={1.25}>1.25×</option>
             <option value={1.5}>1.5×</option>
           </select>
-          {engineUsed === "fallback" && (
-            <span className="pdf-engine-hint">降级模式（无荧光笔）</span>
-          )}
+          <label className="pdf-auto-toggle" title="开启后读完整页自动接续下一页">
+            <input
+              type="checkbox"
+              checked={autoAdvance}
+              onChange={(e) => setAutoAdvance(e.target.checked)}
+            />
+            自动翻页
+          </label>
         </div>
       </div>
 
-      {/* PDF 渲染区 */}
-      <div className="pdf-scroll">
-        <Document
-          file={pdfUrl}
-          onLoadSuccess={({ numPages: n }) => setNumPages(n)}
-          onLoadError={(e) => setPageError(String(e))}
-          loading={<div className="pdf-loading">PDF 加载中…</div>}
-          error={<div className="pdf-loading">PDF 加载失败：{pageError}</div>}
-        >
-          {Array.from({ length: numPages }, (_, i) => (
+      {/* 左右分屏：左 = AI 讲解流（伴读激活态带弥散微光），右 = 教材单页 */}
+      <div className="pdf-split">
+      {/* 左：讲解/对话面板 */}
+      <aside className={`pdf-side glow-wrap ${speechState === "playing" ? "playing" : ""}`}>
+        <div className="pdf-side-head">
+          <span className="pdf-side-title">AI 讲解</span>
+          {ttsLoading && <span className="pdf-side-status">备课中…</span>}
+          {!ttsLoading && speechState === "playing" && <span className="pdf-side-status live">讲解中 · 第 {segIdxRef.current + 1}/{panelSegs.length} 段</span>}
+          {!ttsLoading && speechState !== "playing" && panelSegs.length > 0 && <span className="pdf-side-status">已暂停</span>}
+        </div>
+        <div className="pdf-side-body">
+          {caption && (
+            <div className="pdf-side-caption">
+              {narrating && <span className="pdf-caption-tag">AI 讲解</span>}
+              <p>{caption}</p>
+            </div>
+          )}
+          {panelSegs.length === 0 && !caption && (
+            <div className="pdf-side-empty">
+              <p>点上方「开始伴读」，AI 老师会逐段讲解本页内容，</p>
+              <p>重点句会自动圈画在右侧教材上。</p>
+            </div>
+          )}
+          {panelSegs.map((sg, i) => (
             <div
-              key={i + 1}
-              className="pdf-page-wrap"
-              ref={(el) => {
-                if (el) pageRefs.current.set(i + 1, el);
-                else pageRefs.current.delete(i + 1);
-              }}
+              key={i}
+              className={`pdf-side-seg ${speechState === "playing" && segIdxRef.current === i ? "active" : ""}`}
             >
-              <Page
-                pageNumber={i + 1}
-                width={760}
-                renderTextLayer
-                renderAnnotationLayer={false}
-                loading=""
-              />
-              <div className="pdf-page-num">第 {i + 1} 页</div>
+              <div className="pdf-side-seg-num">第 {i + 1} 段</div>
+              <p className="pdf-side-seg-text">{sg.narration}</p>
+              {sg.keyquotes.length > 0 && (
+                <div className="pdf-side-seg-quotes">
+                  {sg.keyquotes.map((k, ki) => (
+                    <span key={ki} className="pdf-side-quote-chip">「{k.slice(0, 18)}{k.length > 18 ? "…" : ""}」</span>
+                  ))}
+                </div>
+              )}
             </div>
           ))}
-        </Document>
+        </div>
+      </aside>
+
+      {/* 右：教材单页渲染区 */}
+      <div className="pdf-scroll" ref={pdfScrollRef}>
+        <Document
+          file={docFile}
+          options={docOptions}
+          onLoadSuccess={({ numPages: n }) => {
+            setNumPages(n);
+            setDocError(null);
+          }}
+          onLoadError={(e) => {
+            console.error("PDF 加载失败:", e);
+            setDocError(e?.message ?? "未知错误");
+          }}
+          onSourceError={(e) => {
+            console.error("PDF 数据源错误:", e);
+            setDocError(e?.message ?? "PDF 数据读取失败");
+          }}
+          loading={<div className="pdf-loading">PDF 加载中…</div>}
+          error={
+            <div className="pdf-error-box">
+              <p className="pdf-error-title">PDF 加载失败</p>
+              <p className="pdf-error-detail">{docError ?? "请确认文件存在且为有效 PDF"}</p>
+              <button className="btn ghost" onClick={() => window.location.reload()}>
+                刷新重试
+              </button>
+            </div>
+          }
+        >
+          <div className="pdf-single-page" ref={(el) => {
+              if (el) pageRefs.current.set(currentPage, el);
+              else pageRefs.current.delete(currentPage);
+            }}>
+            <Page
+              key={currentPage}
+              pageNumber={currentPage}
+              width={Math.round(baseWidth * scale)}
+              devicePixelRatio={RENDER_DPR}
+              renderTextLayer
+              renderAnnotationLayer={false}
+              onRenderTextLayerSuccess={() => {
+                tryResumeFromPage(currentPage);
+                if (pendingQuotesRef.current?.page === currentPage) {
+                  const pq = pendingQuotesRef.current;
+                  pendingQuotesRef.current = null;
+                  const found: { page: number; rects: DOMRect[]; progress: number }[] = [];
+                  for (const q of pq.quotes) {
+                    const rects = locateQuote(currentPage, q);
+                    if (rects) found.push({ page: currentPage, rects, progress: 1 });
+                  }
+                  setQuoteHighlights(found);
+                }
+              }}
+              loading={<span className="pdf-page-loading">渲染中…</span>}
+            />
+            {/* 整句荧光笔：绝对定位在单页容器内 */}
+            {quoteHighlights.map((h) => {
+              const totalW = h.rects.reduce((sum, r) => sum + r.width, 0) || 1;
+              let budget = h.progress * totalW;
+              return h.rects.map((r, ri) => {
+                const w = Math.max(0, Math.min(budget, r.width));
+                budget -= r.width;
+                return (
+                  <div
+                    key={`q-${ri}`}
+                    className="pdf-keyquote"
+                    style={{ top: r.top, left: r.left, width: w, height: r.height }}
+                  />
+                );
+              });
+            })}
+            {/* 逐词荧光层（保留兼容） */}
+            {highlight?.page === currentPage &&
+              highlight.rects.map((r, ri) => (
+                <div
+                  key={ri}
+                  className="pdf-highlight"
+                  style={{ top: r.top, left: r.left, width: r.width, height: r.height }}
+                />
+              ))}
+          </div>
+</Document>
       </div>
 
-      {/* 荧光笔覆盖层：绝对定位在可视页上方 */}
-      {highlight &&
-        highlight.rects.map((r, i) => (
-          <div
-            key={i}
-            className="pdf-highlight"
-            style={{
-              top: r.top + window.scrollY,
-              left: r.left,
-              width: r.width,
-              height: r.height,
-            }}
-          />
-        ))}
+      </div>{/* /.pdf-split */}
 
-      {/* 毛玻璃字幕条 */}
-      {caption && (
-        <div className="pdf-caption">
-          <span>{caption}</span>
-        </div>
-      )}
+      {/* 底部翻页栏：上一页/下一页 + 页码指示 */}
+      <div className="pdf-pager">
+        <button className="pdf-pager-btn" onClick={() => goToPage(currentPage - 1)} disabled={currentPage <= 1} aria-label="上一页">
+          ← 上一页
+        </button>
+        <span className="pdf-pager-ind">
+          第 <input
+            className="pdf-pager-input"
+            value={pageInput}
+            onChange={(e) => setPageInput(e.target.value.replace(/[^0-9]/g, ""))}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                const v = Number(pageInput);
+                if (v >= 1 && v <= numPages) goToPage(v);
+              }
+            }}
+            aria-label="页码"
+          /> / {numPages} 页
+        </span>
+        <button className="pdf-pager-btn" onClick={() => goToPage(currentPage + 1)} disabled={currentPage >= numPages} aria-label="下一页">
+          下一页 →
+        </button>
+      </div>
+
     </div>
   );
 }

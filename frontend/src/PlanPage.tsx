@@ -1,6 +1,14 @@
 import { useEffect, useState } from "react";
 import { generatePlan, getActivePlan, togglePlanTask } from "./api";
-import type { Material, PlanTask, StudyPlan } from "./types";
+import { useMaterials } from "./MaterialsContext";
+import { MagnetGauge } from "./motion/MagnetGauge";
+import type { PlanTask, StudyPlan } from "./types";
+
+/** 教材展示名：优先 display_name（AI 书名/用户重命名），回落文件名。 */
+export function dispName(m: { display_name?: string; original_name: string }): string {
+  return (m.display_name || "").trim() || m.original_name;
+}
+
 
 const TASK_TYPE_LABEL: Record<PlanTask["task_type"], string> = {
   review: "复习",
@@ -43,6 +51,9 @@ function DayGroup({
               <span className="plan-type">{TASK_TYPE_LABEL[t.task_type]}</span>
             </label>
             <span className="plan-task-title">{t.title}</span>
+            {!!t.payload?.est_minutes && (
+              <span className="plan-task-minutes">约 {t.payload.est_minutes} 分钟</span>
+            )}
           </li>
         ))}
       </ul>
@@ -51,7 +62,8 @@ function DayGroup({
 }
 
 /** 学习计划页：生成/展示阶段任务表 + 打卡进度。 */
-export default function PlanPage({ materials }: { materials: Material[] }) {
+export default function PlanPage() {
+  const { materials } = useMaterials();
   const [materialId, setMaterialId] = useState<number | null>(
     materials.length > 0 ? materials[0].id : null,
   );
@@ -60,6 +72,8 @@ export default function PlanPage({ materials }: { materials: Material[] }) {
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [days, setDays] = useState(3);
+  const [dailyMinutes, setDailyMinutes] = useState(30);
+  const [preference, setPreference] = useState<"weak_first" | "progress_first">("weak_first");
   const [busyTaskId, setBusyTaskId] = useState<number | null>(null);
 
   // 切换教材时加载该教材的 active 计划
@@ -78,7 +92,7 @@ export default function PlanPage({ materials }: { materials: Material[] }) {
     setGenerating(true);
     setError(null);
     try {
-      const reply = await generatePlan(materialId, days);
+      const reply = await generatePlan(materialId, days, dailyMinutes, preference);
       setPlan(reply.plan);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -141,7 +155,7 @@ export default function PlanPage({ materials }: { materials: Material[] }) {
         >
           {materials.map((m) => (
             <option key={m.id} value={m.id}>
-              {m.original_name}
+              {dispName(m)}
             </option>
           ))}
         </select>
@@ -155,6 +169,32 @@ export default function PlanPage({ materials }: { materials: Material[] }) {
             onChange={(e) => setDays(Math.max(1, Math.min(14, Number(e.target.value) || 3)))}
             disabled={generating}
           />
+        </label>
+        <label className="plan-days">
+          每天时长
+          <select
+            className="plan-select"
+            value={dailyMinutes}
+            onChange={(e) => setDailyMinutes(Number(e.target.value))}
+            disabled={generating}
+          >
+            <option value={15}>15 分钟</option>
+            <option value={30}>30 分钟</option>
+            <option value={60}>1 小时</option>
+            <option value={90}>1.5 小时</option>
+          </select>
+        </label>
+        <label className="plan-days">
+          偏好
+          <select
+            className="plan-select"
+            value={preference}
+            onChange={(e) => setPreference(e.target.value as "weak_first" | "progress_first")}
+            disabled={generating}
+          >
+            <option value="weak_first">优先补弱项</option>
+            <option value="progress_first">优先赶进度</option>
+          </select>
         </label>
         <button className="btn primary" onClick={() => void onGenerate()} disabled={generating}>
           {generating ? "AI 规划中…（约 10-30 秒）" : plan ? "重新生成计划" : "生成学习计划"}
@@ -183,6 +223,13 @@ export default function PlanPage({ materials }: { materials: Material[] }) {
                 {doneTotal} / {total} 已打卡（{percent}%）
               </span>
             </div>
+            <MagnetGauge
+              points={[...daysGroups.entries()].map(([, tasks]) =>
+                Math.round((tasks.filter((t) => t.done).length / Math.max(1, tasks.length)) * 100),
+              )}
+              max={100}
+              format={(v) => `${Math.round(v)}% 完成`}
+            />
           </div>
           {[...daysGroups.entries()].map(([day, tasks]) => (
             <DayGroup key={day} day={day} tasks={tasks} onToggle={(t) => void onToggleTask(t)} busyId={busyTaskId} />

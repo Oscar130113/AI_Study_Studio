@@ -36,7 +36,12 @@ def create_plan(material_id: int, req: PlanGenerateRequest, db: Session = Depend
     """生成学习计划（耗时：调一次 DeepSeek，前端需等待）。"""
     _ensure_material(db, material_id)
     try:
-        plan = generate_plan(material_id, req.duration_days)
+        plan = generate_plan(
+        material_id,
+        req.duration_days,
+        daily_minutes=req.daily_minutes,
+        preference=req.preference,
+    )
     except DeepSeekError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     except ValueError as exc:

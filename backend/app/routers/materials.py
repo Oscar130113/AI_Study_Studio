@@ -21,7 +21,7 @@ from ..config import (
 from ..database import get_db
 from ..deepseek_client import DeepSeekError
 from ..models import PARSE_FAILED, PARSE_PENDING, PARSE_SKIPPED, Material
-from ..schemas import ChatMessageOut, MaterialOut, TutorReply, TutorRequest
+from ..schemas import ChatMessageOut, MaterialOut, MaterialRenameRequest, TutorReply, TutorRequest
 
 router = APIRouter(prefix="/api/materials", tags=["materials"])
 
@@ -209,6 +209,17 @@ def chat_history(material_id: int, node_title: str | None = None, db: Session = 
     from ..tutor import list_chat_history
 
     return list_chat_history(material_id, node_title)
+
+
+@router.patch("/{material_id}/name")
+def rename_material(material_id: int, req: MaterialRenameRequest, db: Session = Depends(get_db)):
+    """用户重命名教材（更新展示名）。"""
+    material = db.get(Material, material_id)
+    if material is None:
+        raise HTTPException(status_code=404, detail="教材不存在")
+    material.display_name = req.display_name.strip()
+    db.commit()
+    return {"id": material.id, "display_name": material.display_name}
 
 
 @router.post("/{material_id}/page-map")

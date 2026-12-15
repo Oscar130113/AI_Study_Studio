@@ -36,31 +36,38 @@ _PLAN_SYSTEM = (
 
 _PLAN_FORMAT = """输出格式（严格遵守，不要包含多余字段）：
 {
-  "title": "计划标题（如：有理数 3 天巩固计划）",
+  "title": "计划标题（如：三角形 5 天补弱计划）",
   "advice": "整体建议，3-4 句：先补什么、再练什么、最后怎么检验",
   "tasks": [
     {
       "day": 1,
-      "task_type": "review",
-      "title": "复习 1.1 有理数：正负数与数轴",
-      "node_title": "1.1 有理数",
-      "wrong_count": 0
+      "task_type": "redo_wrong",
+      "title": "重做「13.2 与三角形有关的线段」的 2 道错题",
+      "node_title": "13.2 与三角形有关的线段",
+      "wrong_count": 2,
+      "est_minutes": 15
     },
     {
-      "day": 2,
-      "task_type": "redo_wrong",
-      "title": "重做「1.2 实数」的 3 道错题",
-      "node_title": "1.2 实数",
-      "wrong_count": 3
+      "day": 1,
+      "task_type": "review",
+      "title": "复习 13.3 三角形的内角与外角：内角和定理与推论",
+      "node_title": "13.3 三角形的内角与外角",
+      "wrong_count": 0,
+      "est_minutes": 15
     }
   ]
 }
 要求：
-1. 按天组织任务（day 从 1 开始，每天 1-3 条）；总天数不超过给定的阶段天数。
-2. task_type 只能是：review（复习知识点）/ redo_wrong（重做错题）/ quiz（做一组测评自检）。
-3. node_title 必须来自给定的知识树节点或错题涉及的知识点，不要编造。
-4. 有错题的知识点优先安排 redo_wrong 或针对该点的 review。
-5. 最后一天安排一个 quiz 任务做整体自检。"""
+1. 按天组织任务（day 从 1 开始），总天数不超过给定的阶段天数。
+2. 每天所有任务的 est_minutes 总和 ≤ 用户给定的每日时长（分钟数）。
+3. est_minutes 是预估耗时（整数分钟），与 title 描述的具体内容量匹配
+   （如“重做2道错题”约10-15分钟，“复习一节的三个定理”约15-20分钟）。
+4. task_type 只能是：review（复习知识点）/ redo_wrong（重做错题）/ quiz（做一组测评自检）。
+5. node_title 必须来自给定的知识树节点或错题涉及的知识点，不要编造。
+6. 学习偏好：weak_first = 优先安排有错题、测验得分低的知识点；
+   progress_first = 优先按教材章节顺序推进，错题穿插安排。
+7. title 要具体到能直接执行（写清节名、题型、数量），不要写“复习第一章”这种空话。
+8. 最后一天安排一个 quiz 任务做整体自检。"""
 
 
 def collect_context(db: Session, material_id: int) -> str:
@@ -103,7 +110,7 @@ def collect_context(db: Session, material_id: int) -> str:
     return json.dumps(context, ensure_ascii=False)
 
 
-def _parse_plan(raw: str, duration_days: int) -> tuple[str, str, list[dict[str, Any]]]:
+def _parse_plan(raw: str, duration_days: int, daily_minutes: int = 30) -> tuple[str, str, list[dict[str, Any]]]:
     """解析模型输出，做结构与取值兜底。返回 (title, advice, tasks)。"""
     data = json.loads(raw)
     if not isinstance(data, dict):
@@ -133,6 +140,11 @@ def _parse_plan(raw: str, duration_days: int) -> tuple[str, str, list[dict[str, 
         title_t = str(t.get("title") or "").strip()
         if not title_t:
             continue
+        est = t.get("est_minutes")
+        try:
+            est_i = max(5, min(120, int(est)))
+        except (TypeError, ValueError):
+            est_i = 15
         tasks.append(
             {
                 "day": day_i,
@@ -142,6 +154,7 @@ def _parse_plan(raw: str, duration_days: int) -> tuple[str, str, list[dict[str, 
                     {
                         "node_title": str(t.get("node_title") or "").strip(),
                         "wrong_count": int(t.get("wrong_count") or 0),
+                        "est_minutes": est_i,
                     },
                     ensure_ascii=False,
                 ),
@@ -149,11 +162,37 @@ def _parse_plan(raw: str, duration_days: int) -> tuple[str, str, list[dict[str, 
         )
     if not tasks:
         raise ValueError("未能从模型输出解析出有效任务")
+    # 钳位：每天总耗时不超过 daily_minutes 的 1.5 倍（模型偶尔超排）
+    by_day: dict[int, int] = {}
+    for t in tasks:
+        payload = json.loads(t["payload"])
+        by_day[t["day"]] = by_day.get(t["day"], 0) + payload["est_minutes"]
+    for day, total in by_day.items():
+        if total > daily_minutes * 1.5:
+            overflow = total - daily_minutes
+            for t in tasks:
+                if t["day"] != day or overflow <= 0:
+                    continue
+                payload = json.loads(t["payload"])
+                cut = min(payload["est_minutes"] - 5, overflow)
+                if cut > 0:
+                    payload["est_minutes"] -= cut
+                    overflow -= cut
+                    t["payload"] = json.dumps(payload, ensure_ascii=False)
     return title, advice, tasks
 
 
-def generate_plan(material_id: int, duration_days: int) -> models.StudyPlan:
-    """生成一份学习计划并落库（旧 active 计划自动归档）。返回新建的 StudyPlan。"""
+def generate_plan(
+    material_id: int,
+    duration_days: int,
+    daily_minutes: int = 30,
+    preference: str = "weak_first",
+) -> models.StudyPlan:
+    """生成一份定制化学习计划并落库（旧 active 计划自动归档）。
+
+    daily_minutes: 每天学习时长（分钟），任务总量按它分配；
+    preference: weak_first（优先补弱项）| progress_first（优先赶进度）。
+    """
     db = SessionLocal()
     try:
         material = db.get(models.Material, material_id)
@@ -161,12 +200,25 @@ def generate_plan(material_id: int, duration_days: int) -> models.StudyPlan:
             raise ValueError("教材不存在")
 
         context = collect_context(db, material_id)
+        pref_desc = (
+            "优先补弱项：把错题多、测验得分低的知识点排在最前面，集中攻克。"
+            if preference == "weak_first"
+            else "优先赶进度：按教材章节顺序推进，错题穿插在当天复习之后重做。"
+        )
         prompt = (
-            f"请为教材《{material.original_name}》制定一份 {duration_days} 天的复习计划。\n\n"
+            f"请为教材《{material.display_name or material.original_name}》制定一份 "
+            f"{duration_days} 天的复习计划。\n"
+            f"学生每天可投入约 {daily_minutes} 分钟。\n"
+            f"学习偏好：{pref_desc}\n\n"
             f"{_PLAN_FORMAT}\n\n学生学习素材（JSON）：\n{context}"
         )
-        raw = chat_json(prompt, system=_PLAN_SYSTEM, timeout=180.0)
-        title, advice, tasks = _parse_plan(raw, duration_days)
+        raw = chat_json(
+            prompt,
+            system=_PLAN_SYSTEM,
+            timeout=180.0,
+            temperature=0.4,  # 计划要稳定可执行，压低发散
+        )
+        title, advice, tasks = _parse_plan(raw, duration_days, daily_minutes)
 
         # 旧 active 计划归档（保留历史，不做物理删除）
         for old in db.scalars(

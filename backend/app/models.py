@@ -26,6 +26,8 @@ class Material(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     # 用户上传时的原始文件名
     original_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    # 展示名：默认取 AI 提取的书名（无则回落 original_name），用户可重命名
+    display_name: Mapped[str] = mapped_column(String(255), default="", nullable=False)
     # 磁盘上生成的唯一存储文件名（避免重名覆盖）
     stored_name: Mapped[str] = mapped_column(String(255), nullable=False, unique=True)
     # 文件大小（字节）

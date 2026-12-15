@@ -43,6 +43,7 @@ _SYSTEM_PROMPT = (
 
 _OUTPUT_FORMAT = """输出格式（严格遵守，不要包含多余字段）：
 {
+  "book_title": "教材的真实书名（如：人教版八年级上册数学；从封面/目录/正文推断，8字以内，不要带文件扩展名）",
   "title": "教材标题（可简写）",
   "summary": "教材整体简介，一两句话",
   "children": [
@@ -63,10 +64,12 @@ _OUTPUT_FORMAT = """输出格式（严格遵守，不要包含多余字段）：
 3. 忠实原文，不要编造原文没有的章节或知识点。
 4. 章节用“第N章”“N.M”等原文已有的编号；没有编号则按原文顺序归纳。
 5. 若原文结构不清晰，就按段落大意归纳出章节层级。
-6. children 必须是数组；没有子级时省略该字段即可。"""
+6. children 必须是数组；没有子级时省略该字段即可。
+7. book_title 尽量从封面、目录页、页眉推断完整书名；推断不出就按学科+学段概括。"""
 
 _CHUNK_FORMAT = """输出格式（严格遵守，不要包含多余字段）：
 {
+  "book_title": "若本块含封面/目录/页眉能推断出教材真实书名则填写，否则留空字符串",
   "nodes": [
     {"title": "本块内的小节/知识点标题（保留原文编号如 N.M）",
      "summary": "该节点内容概述，1-3 句",
@@ -289,9 +292,12 @@ def _first_title(chunk: str) -> str | None:
     return line[:80] or None
 
 
-def _parse_chunk_response(content: str) -> list[dict[str, Any]]:
-    """解析单块的模型输出，返回规整后的 nodes 数组。"""
+def _parse_chunk_response(content: str) -> tuple[list[dict[str, Any]], str]:
+    """解析单块的模型输出，返回 (规整后的 nodes 数组, book_title 线索)。"""
     data = safe_loads(content)
+    book_title = ""
+    if isinstance(data, dict):
+        book_title = str(data.get("book_title") or "").strip()[:60]
     if isinstance(data, list):
         nodes = data
     elif isinstance(data, dict):
@@ -300,11 +306,11 @@ def _parse_chunk_response(content: str) -> list[dict[str, Any]]:
         raise ValueError("模型输出不是 JSON 对象/数组")
     if not isinstance(nodes, list):
         raise ValueError("模型输出缺少 nodes 数组")
-    return [n for n in nodes if isinstance(n, dict) and n.get("title")]
+    return [n for n in nodes if isinstance(n, dict) and n.get("title")], book_title
 
 
-def parse_chunk(chunk: str, hint: str | None, retries: int = 2) -> list[dict[str, Any]]:
-    """对单块调用 DeepSeek，提取局部节点列表。
+def parse_chunk(chunk: str, hint: str | None, retries: int = 2) -> tuple[list[dict[str, Any]], str]:
+    """对单块调用 DeepSeek，提取局部节点列表与书名线索。
 
     偶发空响应/网络抖动自动重试（间隔递增）；重试耗尽后抛出，
     由调用方决定跳过还是终止。
@@ -365,6 +371,17 @@ def _find_or_create_chapter(
     parent.setdefault("children", []).append(node)
     index[num] = node
     return node
+
+
+def _pick_book_title(chunk_results: list[dict[str, Any]]) -> str:
+    """块结果里第一个非空 book_title 胜出（首块通常含封面）。"""
+    for r in chunk_results:
+        if not isinstance(r, dict):
+            continue
+        bt = str(r.get("book_title") or "").strip()
+        if bt:
+            return bt[:60]
+    return ""
 
 
 def merge_trees(
@@ -519,6 +536,7 @@ def parse_material(material_id: int) -> None:
 
         text = extract_text(material)
         title = material.original_name
+        book_title_acc = ""  # AI 提取的真实书名（两条解析路径共用）
 
         if len(text) > _CHUNK_THRESHOLD:
             # ---- 分块解析路径 ----
@@ -534,7 +552,10 @@ def parse_material(material_id: int) -> None:
                 hint = _first_title(chunk)
                 logger.info("解析块 %d/%d（%d 字，标题=%s）", i, total, len(chunk), hint)
                 try:
-                    nodes = parse_chunk(chunk, hint)
+                    nodes, chunk_book_title = parse_chunk(chunk, hint)
+                    if chunk_book_title and not book_title_acc:
+                        book_title_acc = chunk_book_title
+                        logger.info("提取到书名（块内）: %s", book_title_acc)
                 except (DeepSeekError, ValueError, json.JSONDecodeError) as exc:
                     # 单块失败不报废整体：记录并跳过，最后在错误信息里注明
                     failed_blocks += 1
@@ -558,6 +579,8 @@ def parse_material(material_id: int) -> None:
             )
             content = chat_json(prompt, system=_SYSTEM_PROMPT)
             tree = _parse_response(content)
+            if isinstance(tree, dict):
+                book_title_acc = str(tree.pop("book_title", "") or "").strip()[:60]
 
         # 把树序列化回数据库（原始 JSON 字符串），并清空进度
         material.knowledge_tree = json.dumps(tree, ensure_ascii=False)
@@ -578,6 +601,19 @@ def parse_material(material_id: int) -> None:
                 logger.info("material %s: %d 个节点标注了页码", material_id, hits)
         except Exception:  # noqa: BLE001
             logger.warning("页码标注失败（material %s）", material_id, exc_info=True)
+
+        # 展示名：AI 提取的 book_title 优先，规则提炼（book_title.py）兜底
+        try:
+            if not book_title_acc:
+                from .book_title import derive_display_name
+
+                book_title_acc = derive_display_name(tree, material.original_name)
+            if book_title_acc:
+                material.display_name = book_title_acc
+                db.commit()
+                logger.info("material %s 展示名: %s", material_id, material.display_name)
+        except Exception:  # noqa: BLE001
+            logger.warning("书名提取失败（material %s）", material_id, exc_info=True)
 
         # 解析成功后再生成 Obsidian 文件库（不写库，失败也不影响解析状态）
         try:

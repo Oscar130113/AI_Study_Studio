@@ -1,0 +1,39 @@
+{
+  "consoleErrors": [
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    }
+  ],
+  "consoleWarns": [
+    {
+      "type": "warning",
+      "text": "[ECharts] Instance ec_1797257646749 has been disposed"
+    }
+  ],
+  "pageErrors": [],
+  "failedRequests": [],
+  "pdfRequests": [
+    {
+      "url": "http://localhost:5173/node_modules/.pnpm/vite@6.4.6/node_modules/vite/dist/client/env.mjs",
+      "status": 200,
+      "type": "text/javascript"
+    }
+  ],
+  "probe": {
+    "pdfDocument": 0,
+    "listEl": null,
+    "docEl": null,
+    "realPages": 0,
+    "placeholders": 0,
+    "pdfPage": 0,
+    "canvas": 0,
+    "textLayer": 0,
+    "toolbar": 0,
+    "scroll": null,
+    "reader": null,
+    "bodyChildren": 2,
+    "rootChildCount": 1,
+    "rootFirstChildHTML": "DIV"
+  }
+}

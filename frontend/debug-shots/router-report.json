@@ -1,0 +1,73 @@
+{
+  "results": [
+    {
+      "name": "首页 / 渲染欢迎页",
+      "ok": true
+    },
+    {
+      "name": "点教材跳 /material/:id",
+      "ok": true
+    },
+    {
+      "name": "概览导图渲染",
+      "ok": true
+    },
+    {
+      "name": "点章跳 chapter 路由",
+      "ok": true
+    },
+    {
+      "name": "章网格渲染",
+      "ok": true
+    },
+    {
+      "name": "点节跳 chat 路由",
+      "ok": true
+    },
+    {
+      "name": "讲解文档渲染",
+      "ok": true
+    },
+    {
+      "name": "后退 → 章网格",
+      "ok": true
+    },
+    {
+      "name": "后退 → 概览",
+      "ok": true
+    },
+    {
+      "name": "前进 → 回章网格",
+      "ok": true
+    },
+    {
+      "name": "刷新后保持章网格",
+      "ok": true
+    },
+    {
+      "name": "路由 /wrongbook 直达",
+      "ok": true
+    },
+    {
+      "name": "路由 /plan 直达",
+      "ok": true
+    },
+    {
+      "name": "路由 /settings 直达",
+      "ok": true
+    },
+    {
+      "name": "路由 /chat 直达",
+      "ok": true
+    },
+    {
+      "name": "伴读路由直达并渲染",
+      "ok": true
+    },
+    {
+      "name": "未知路由重定向 /home",
+      "ok": true
+    }
+  ],
+  "errors": []
+}

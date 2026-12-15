@@ -1,158 +1,193 @@
-import { useCallback, useRef, useState } from "react";
-import type { Material } from "./types";
+import { useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { globalChat } from "./api";
+
+/** 教材展示名：优先 display_name，回落文件名。 */
+export function dispName(m: { display_name?: string; original_name: string }): string {
+  return (m.display_name || "").trim() || m.original_name;
+}
+
+/** 全局聊天的一条消息（localStorage 持久化，跨会话保留）。 */
+interface GlobalMsg {
+  role: "user" | "assistant";
+  content: string;
+  at: number;
+}
+
+const STORE_KEY = "global_chat_history";
+
+function loadHistory(): GlobalMsg[] {
+  try {
+    const raw = localStorage.getItem(STORE_KEY);
+    return raw ? (JSON.parse(raw) as GlobalMsg[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveHistory(msgs: GlobalMsg[]) {
+  try {
+    localStorage.setItem(STORE_KEY, JSON.stringify(msgs.slice(-40)));
+  } catch {
+    /* 存储满忽略 */
+  }
+}
 
 /**
- * 沉浸式欢迎首页：居中 Logo + 问候 + 胶囊快捷指令 + 全局大输入框。
- * 大输入框支持文本提问（回车跳转到对应处理）与文件拖拽（自动上传解析）。
+ * 全局聊天首页（ChatGPT 空白首页式）：
+ * - 居中大标题 + 居中大输入框，问 AI 任何问题，不绑定教材；
+ * - 提问后进入对话流（输入框变底部聊天栏），AI 带全局教材大纲上下文；
+ * - 提到具体教材时 AI 会指路，点教材名直达专属知识库。
  */
-export default function WelcomeHome({
+export function WelcomeHome({
   uploading,
   hasMaterials,
-  materials,
   onUpload,
-  onOpenWrongBook,
-  onOpenPlan,
-  onPickMaterial,
+  startInChat = false,
 }: {
   uploading: boolean;
   hasMaterials: boolean;
-  materials: Material[];
   onUpload: (files: FileList | null) => void;
-  onOpenWrongBook: () => void;
-  onOpenPlan: () => void;
-  onPickMaterial: (id: number) => void;
+  startInChat?: boolean;
 }) {
-  const [dragOver, setDragOver] = useState(false);
+  const navigate = useNavigate();
+  const forceChat = startInChat;
   const [question, setQuestion] = useState("");
+  const [messages, setMessages] = useState<GlobalMsg[]>(loadHistory);
+  const [asking, setAsking] = useState(false);
   const [hint, setHint] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  const dragDepth = useRef(0);
+  const chatEndRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
 
-  // 拖拽进入/离开嵌套计数（防子元素触发 flicker）
-  const onDragEnter = useCallback((e: React.DragEvent) => {
-    e.preventDefault();
-    dragDepth.current += 1;
-    setDragOver(true);
-  }, []);
-  const onDragLeave = useCallback((e: React.DragEvent) => {
-    e.preventDefault();
-    dragDepth.current -= 1;
-    if (dragDepth.current <= 0) {
-      dragDepth.current = 0;
-      setDragOver(false);
-    }
-  }, []);
-  const onDrop = useCallback(
-    (e: React.DragEvent) => {
-      e.preventDefault();
-      dragDepth.current = 0;
-      setDragOver(false);
-      const files = e.dataTransfer?.files;
-      if (files && files.length > 0) {
-        onUpload(files);
-      }
-    },
-    [onUpload],
-  );
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages, asking]);
+  useEffect(() => {
+    if (messages.length) saveHistory(messages);
+  }, [messages]);
 
-  /** 文本提问：把问题带给最匹配的教材讲解（简单路由：含"错题"走错题本，"计划"走计划，否则选第一本教材讲解）。 */
-  function submitQuestion() {
+  async function submit() {
     const q = question.trim();
-    if (!q) return;
-    const lower = q.toLowerCase();
-    if (lower.includes("错题")) {
-      onOpenWrongBook();
+    if (!q || asking) return;
+
+    // 快捷指令直达（不耗 AI）
+    if (q === "错题" || q === "复习错题") {
+      navigate("/wrongbook");
+      setQuestion("");
       return;
     }
-    if (lower.includes("计划")) {
-      onOpenPlan();
+    if (q === "计划" || q === "学习计划") {
+      navigate("/plan");
+      setQuestion("");
       return;
     }
-    if (materials.length === 0) {
-      setHint("还没有教材——先拖一份进来，或点上方上传。");
-      return;
+
+    setQuestion("");
+    const next = [...messages, { role: "user", content: q, at: Date.now() } as GlobalMsg];
+    setMessages(next);
+    setAsking(true);
+    try {
+      const reply = await globalChat(
+        q,
+        next.slice(-16).map((m) => ({ role: m.role, content: m.content })),
+      );
+      setMessages((prev) => [...prev, { role: "assistant", content: reply.answer, at: Date.now() }]);
+    } catch (e) {
+      setHint(e instanceof Error ? e.message : String(e));
+    } finally {
+      setAsking(false);
     }
-    // 关键词匹配教材名，否则默认第一本
-    const matched = materials.find((m) =>
-      q.split(/\s+/).some((kw) => kw.length >= 2 && m.original_name.toLowerCase().includes(kw.toLowerCase())),
-    );
-    onPickMaterial((matched ?? materials[0]).id);
   }
 
+  const inChat = messages.length > 0 || asking || forceChat;
   const hour = new Date().getHours();
   const greeting = hour < 6 ? "夜深了" : hour < 12 ? "早上好" : hour < 18 ? "下午好" : "晚上好";
 
   return (
-    <div
-      className={`welcome ${dragOver ? "drag-over" : ""}`}
-      onDragEnter={onDragEnter}
-      onDragOver={(e) => e.preventDefault()}
-      onDragLeave={onDragLeave}
-      onDrop={onDrop}
-    >
+    <div className={`welcome ${inChat ? "in-chat" : ""}`}>
       <div className="welcome-inner">
-        <div className="welcome-logo" aria-hidden="true">
-          学
-        </div>
-        <h1 className="welcome-greeting">
-          {greeting}，今天想探索什么知识？
-        </h1>
-        <p className="welcome-sub">
-          上传教材自动生成知识树，点击任意知识点开始 AI 伴学
-        </p>
+        {!inChat ? (
+          <>
+            <div className="welcome-logo" aria-hidden="true">
+              学
+            </div>
+            <h1 className="welcome-greeting">{greeting}，想问点什么？</h1>
+            <p className="welcome-sub">
+              任何学科问题都可以直接问 {hasMaterials ? "，也可以传一本新教材" : ""}
+            </p>
+          </>
+        ) : (
+          <div className="global-chat-stream">
+            {messages.map((m, i) => (
+              <div key={i} className={`global-msg ${m.role}`}>
+                {m.role === "assistant" && (
+                  <span className="doc-ai-avatar" aria-hidden="true">
+                    学
+                  </span>
+                )}
+                <div className="global-msg-content">{m.content}</div>
+              </div>
+            ))}
+            {asking && (
+              <div className="global-msg assistant">
+                <span className="doc-ai-avatar" aria-hidden="true">
+                  学
+                </span>
+                <div className="global-msg-content typing">正在思考…</div>
+              </div>
+            )}
+            <div ref={chatEndRef} />
+          </div>
+        )}
 
-        {/* 胶囊快捷指令 */}
-        <div className="welcome-quick">
-          <button className="welcome-pill" onClick={() => fileRef.current?.click()}>
-            ＋ 上传一本新教材
-          </button>
-          {hasMaterials && (
-            <>
-              <button className="welcome-pill" onClick={onOpenWrongBook}>
-                复习我的错题本
-              </button>
-              <button className="welcome-pill" onClick={onOpenPlan}>
-                生成今日学习计划
-              </button>
-            </>
-          )}
-        </div>
-
-        {/* 全局大输入框 */}
-        <div className={`welcome-box ${dragOver ? "active" : ""}`}>
+        {/* 居中大输入框（对话后变底部聊天栏） */}
+        <div className={`welcome-box ${inChat ? "chat-bar" : ""}`}>
           <textarea
+            ref={inputRef}
             className="welcome-input"
             placeholder={
-              dragOver
-                ? "松开手指，开始上传解析…"
-                : "直接提问（如：帮我复习全等三角形），或把教材文件拖到这里…"
+              inChat ? "继续问点什么…" : "问我任何问题，例如：帮我复习全等三角形"
             }
-            rows={3}
+            rows={inChat ? 1 : 4}
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();
-                submitQuestion();
+                void submit();
               }
             }}
           />
           <div className="welcome-box-foot">
             <span className="welcome-box-hint">
-              回车发送 · Shift+回车换行 · 支持拖入 .txt / .md / .pdf / .docx
+              {inChat ? "" : "回车发送 · Shift+回车换行"}
             </span>
-            <button
-              className="btn primary"
-              onClick={submitQuestion}
-              disabled={!question.trim() || uploading}
-            >
-              {uploading ? "解析中…" : "发送"}
-            </button>
+            <div className="welcome-box-actions">
+              <button
+                className="btn ghost"
+                onClick={() => fileRef.current?.click()}
+                disabled={uploading}
+                title="上传教材"
+              >
+                {uploading ? "上传中…" : "＋ 教材"}
+              </button>
+              <button
+                className="btn primary"
+                onClick={() => void submit()}
+                disabled={!question.trim() || asking || uploading}
+              >
+                {asking ? "思考中…" : "发送"}
+              </button>
+            </div>
           </div>
         </div>
 
         {hint && <p className="welcome-hint">{hint}</p>}
-        {uploading && <p className="welcome-hint">正在上传并解析教材，解析完成后自动打开…</p>}
+        {uploading && <p className="welcome-hint">正在上传并解析教材，完成后自动打开…</p>}
+        {!inChat && !hasMaterials && (
+          <p className="welcome-hint">还没有教材。先问问题，或点「＋ 教材」上传第一本。</p>
+        )}
       </div>
 
       <input
@@ -168,3 +203,4 @@ export default function WelcomeHome({
     </div>
   );
 }
+export default WelcomeHome;

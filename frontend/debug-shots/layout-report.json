@@ -1,0 +1,56 @@
+{
+  "results": [
+    {
+      "name": "设置页宽 880px 左右均衡",
+      "ok": true
+    },
+    {
+      "name": "控件宽 400px（380-420）",
+      "ok": true
+    },
+    {
+      "name": "保存按钮完整可见",
+      "ok": true
+    },
+    {
+      "name": "左面板 432px 与右侧教材并排",
+      "ok": true
+    },
+    {
+      "name": "单页渲染（1 个 canvas）",
+      "ok": true
+    },
+    {
+      "name": "底部翻页栏存在",
+      "ok": true
+    },
+    {
+      "name": "→ 键翻页（1 → 2）",
+      "ok": true
+    },
+    {
+      "name": "← 键返回（2 → 1）",
+      "ok": true
+    },
+    {
+      "name": "按钮翻页（1 → 2）",
+      "ok": true
+    },
+    {
+      "name": "页码直达 118（显示 118）",
+      "ok": true
+    },
+    {
+      "name": "讲解面板 6 段 + 当段高亮",
+      "ok": true
+    },
+    {
+      "name": "整句荧光笔 3 条",
+      "ok": true
+    },
+    {
+      "name": "语音播放 currentTime=8.16",
+      "ok": true
+    }
+  ]
+}

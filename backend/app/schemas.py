@@ -13,6 +13,8 @@ class MaterialOut(BaseModel):
 
     id: int
     original_name: str
+    # 展示名（AI 提取的书名或用户重命名后的名称）；为空时前端回落 original_name
+    display_name: str = ""
     size: int
     content_type: str
     extension: str
@@ -182,12 +184,22 @@ class WrongQuestionOut(BaseModel):
 # ---- 学习计划 ----
 
 
+class MaterialRenameRequest(BaseModel):
+    """重命名教材。"""
+
+    display_name: str = Field(min_length=1, max_length=255)
+
+
 class PlanGenerateRequest(BaseModel):
-    """生成学习计划请求。"""
+    """生成学习计划请求（含定制参数）。"""
 
     material_id: int
     # 可选：期望的阶段天数（AI 会参考）
     duration_days: int = Field(default=3, ge=1, le=14)
+    # 每天学习时长（分钟），任务量按它分配
+    daily_minutes: int = Field(default=30, ge=10, le=180)
+    # 学习偏好：weak_first（优先补弱项）| progress_first（优先赶进度）
+    preference: str = Field(default="weak_first", pattern="^(weak_first|progress_first)$")
 
 
 class PlanTaskOut(BaseModel):

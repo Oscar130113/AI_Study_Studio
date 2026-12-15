@@ -1,0 +1,22 @@
+{
+  "render": {
+    "totalWraps": 0,
+    "realPages": 1,
+    "canvases": 1,
+    "textLayers": 1,
+    "listScrollHeight": 965,
+    "listChildren": 1,
+    "pageWrapMargin": "0px"
+  },
+  "dynamic": {
+    "inputValue": "60",
+    "canvasCount": 1,
+    "keyquoteCount": 0
+  },
+  "zoomOk": true,
+  "captionSeen": true,
+  "captionText": "AI 讲解同学，我们来看看这一页的习题。这页主要是整式乘法的综合练习，包括化简求值、幂的运算和图形面积问题。别担心，我们一题一题来。",
+  "quoteSeen": true,
+  "errors": [],
+  "pass": true
+}

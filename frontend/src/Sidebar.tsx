@@ -1,5 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { forwardRef, useEffect, useRef, useState, type ForwardedRef } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+import { useMaterials } from "./MaterialsContext";
 import type { KnowledgeNode, Material } from "./types";
+
+/** 教材展示名：优先 display_name（AI 书名/用户重命名），回落文件名。 */
+export function dispName(m: { display_name?: string; original_name: string }): string {
+  return (m.display_name || "").trim() || m.original_name;
+}
+
 
 /** 侧边栏导航视图：study = 学习画布；wrongbook/plan 为功能页。 */
 export type NavPage = "study" | "wrongbook" | "plan" | "settings" | "home";
@@ -18,32 +26,79 @@ export interface SearchHit {
  * 侧边栏只做"目录"：展示章级别（树的第一层），点击章在主画布展开节卡片。
  * 全局搜索实时下拉，点击直达 AI 讲解文档。
  */
-export default function Sidebar({
-  materials,
-  navPage,
-  activeMaterialId,
-  activeNodeTitle,
-  uploading,
-  collapsed,
-  onToggleCollapse,
-  onUpload,
-  onSelectMaterial,
-  onSelectNode,
-  onNav,
-}: {
-  materials: Material[];
-  navPage: NavPage;
-  activeMaterialId: number | null;
-  activeNodeTitle: string | null;
-  uploading: boolean;
-  collapsed: boolean;
-  onToggleCollapse: () => void;
-  onUpload: (files: FileList | null) => void;
-  onSelectMaterial: (id: number) => void;
-  onSelectNode: (material: Material, node: KnowledgeNode) => void;
-  onNav: (page: NavPage) => void;
-}) {
+interface SidebarProps {
+  /** 无 props：折叠态/导航全部内聚（路由化后 Sidebar 是持久布局，自管状态）。 */
+}
+
+function SidebarInner(
+  {}: SidebarProps,
+  ref: ForwardedRef<HTMLElement>,
+) {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { materials, uploading, upload, refresh } = useMaterials();
+  // 折叠态内聚：Cmd/Ctrl+B 切换；首页（/ 或 /home）自动收起，其余路由展开
+  const [collapsed, setCollapsed] = useState(false);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "b") {
+        e.preventDefault();
+        setCollapsed((c) => !c);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  const onHome = location.pathname === "/" || location.pathname === "/home";
+  useEffect(() => {
+    setCollapsed(onHome);
+  }, [onHome]);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  // 派生：URL → 高亮状态
+  const pathParts = location.pathname.split("/").filter(Boolean);
+  const activeMaterialId = pathParts[0] === "material" ? Number(pathParts[1]) : null;
+  const navPage: NavPage = location.pathname.startsWith("/wrongbook")
+    ? "wrongbook"
+    : location.pathname.startsWith("/plan")
+      ? "plan"
+      : location.pathname.startsWith("/settings")
+        ? "settings"
+        : "study";
+  const activeMaterial = materials.find((m) => m.id === activeMaterialId) ?? null;
+  const chapters = activeMaterial?.knowledge_tree?.children ?? [];
+
+  // 重命名状态（本地）
+  const [renamingId, setRenamingId] = useState<number | null>(null);
+  const [renameValue, setRenameValue] = useState("");
+
+  const onSelectMaterial = (id: number) => navigate(`/material/${id}`);
+  const onNav = (page: NavPage) => {
+    if (page === "home") navigate("/home");
+    else navigate(`/${page}`);
+  };
+  const onUpload = (files: FileList | null) => {
+    void upload(files).then((m) => {
+      if (m) navigate(`/material/${m.id}`);
+    });
+  };
+  const onRenameMaterial = async (id: number, name: string) => {
+    setRenamingId(null);
+    if (!name.trim()) return;
+    const { renameMaterial } = await import("./api");
+    try {
+      await renameMaterial(id, name.trim());
+      await refresh();
+    } catch (e) {
+      console.error("重命名失败", e);
+    }
+  };
+  const onSelectNode = (material: Material, node: KnowledgeNode) => {
+    // 章级 → 章网格；节/知识点 → 讲解
+    const isChapter = material.knowledge_tree?.children?.some((c) => c.title === node.title);
+    if (isChapter) navigate(`/material/${material.id}/chapter/${encodeURIComponent(node.title)}`);
+    else navigate(`/material/${material.id}/chat?node=${encodeURIComponent(node.title)}`);
+  };
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<SearchHit[] | null>(null);
   const [searching, setSearching] = useState(false);
@@ -73,27 +128,8 @@ export default function Sidebar({
     };
   }, [query]);
 
-  // 当前选中教材的章级目录（树的第一层）
-  const activeMaterial = materials.find((m) => m.id === activeMaterialId) ?? null;
-  const chapters: KnowledgeNode[] =
-    activeMaterial?.knowledge_tree?.children ?? [];
-
-  if (collapsed) {
-    return (
-      <aside className="sidebar collapsed">
-        <button
-          className="btn ghost sidebar-collapse"
-          onClick={onToggleCollapse}
-          title="展开侧边栏"
-          aria-label="展开侧边栏"
-        >
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-            <path d="M6 4l4 4-4 4" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-        </button>
-      </aside>
-    );
-  }
+  // 注意：单一 DOM 树 + CSS 淡出（展开过渡期间窄容器不会逐字换行）。
+  // activeMaterial/chapters 已在上面由 URL 派生。
 
   function pickHit(hit: SearchHit) {
     // 命中项 → 找到对应 Material 与节点对象，跳转到讲解文档
@@ -111,7 +147,7 @@ export default function Sidebar({
   }
 
   return (
-    <aside className="sidebar">
+    <aside className={`sidebar ${collapsed ? "collapsed" : ""}`} ref={ref}>
       <div className="sidebar-logo">
         <button
           className="btn ghost sidebar-home-btn"
@@ -124,11 +160,18 @@ export default function Sidebar({
         <span className="logo-name">AI 学习系统</span>
         <button
           className="btn ghost sidebar-collapse"
-          onClick={onToggleCollapse}
-          title="折叠侧边栏"
-          aria-label="折叠侧边栏"
+          onClick={() => setCollapsed((c) => !c)}
+          title={collapsed ? "展开侧边栏 (⌘B)" : "折叠侧边栏 (⌘B)"}
+          aria-label={collapsed ? "展开侧边栏" : "折叠侧边栏"}
         >
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 16 16"
+            fill="none"
+            aria-hidden="true"
+            style={{ transform: collapsed ? "scaleX(-1)" : "none" }}
+          >
             <path d="M10 4L6 8l4 4" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
         </button>
@@ -179,6 +222,18 @@ export default function Sidebar({
       </div>
 
       <button
+        className="btn new-chat-btn"
+        onClick={() => onNav("home")}
+        title="回主页开始新对话"
+      >
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="M8 3.5v9M3.5 8h9" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+          <path d="M5.5 12.5h5" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" opacity="0.5" />
+        </svg>
+        <span className="side-text">新建对话</span>
+      </button>
+
+      <button
         className="btn new-material-btn"
         onClick={() => inputRef.current?.click()}
         disabled={uploading}
@@ -186,7 +241,7 @@ export default function Sidebar({
         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
           <path d="M8 3.5v9M3.5 8h9" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
         </svg>
-        {uploading ? "上传中…" : "新建 / 上传教材"}
+        <span className="side-text">{uploading ? "上传中…" : "新建 / 上传教材"}</span>
       </button>
       <input
         ref={inputRef}
@@ -207,7 +262,7 @@ export default function Sidebar({
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
             <path d="M3.5 4.5h9M3.5 8h9M3.5 11.5h5.5" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
           </svg>
-          错题本
+          <span className="side-text">错题本</span>
         </button>
         <button
           className={`side-link ${navPage === "plan" ? "active" : ""}`}
@@ -217,32 +272,91 @@ export default function Sidebar({
             <rect x="2.5" y="3.5" width="11" height="10" rx="1.5" stroke="currentColor" strokeWidth="1.2" />
             <path d="M2.5 6.5h11M5.5 2v2.5M10.5 2v2.5" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
           </svg>
-          学习计划
+          <span className="side-text">学习计划</span>
         </button>
       </nav>
 
-      <div className="sidebar-section-label">
-        {activeMaterial ? `${activeMaterial.original_name} · 目录` : "教材目录"}
-      </div>
-      <div className="sidebar-materials">
-        {!activeMaterial ? (
-          <p className="sidebar-empty">
-            还没有教材
-            <br />
-            点上方按钮上传第一份
-          </p>
+      {/* 下部主体：我的教材 + 选中后缩进展示章目录（左侧 hairline 缩进线） */}
+      <div className="sidebar-section-label">我的教材</div>
+      <div className="sidebar-library">
+        {materials.length === 0 ? (
+          <p className="sidebar-empty">还没有教材</p>
         ) : (
-          chapters.map((ch) => (
-            <button
-              key={ch.title}
-              className={`side-chapter ${activeNodeTitle === ch.title ? "active" : ""}`}
-              onClick={() => onSelectNode(activeMaterial, ch)}
-              title={ch.title}
-            >
-              <span className="side-chapter-name">{ch.title}</span>
-              <span className="side-chapter-count">{ch.children?.length ?? 0}</span>
-            </button>
-          ))
+          materials.map((m) => {
+            const isActive = m.id === activeMaterialId;
+            return (
+              <div key={m.id} className="sidebar-library-item">
+                <div className={`side-material ${isActive ? "active" : ""}`}>
+                  {renamingId === m.id ? (
+                    <input
+                      className="rename-input compact"
+                      value={renameValue}
+                      autoFocus
+                      onChange={(e) => setRenameValue(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") onRenameMaterial(m.id, renameValue);
+                        if (e.key === "Escape") setRenamingId(null);
+                      }}
+                      onBlur={() => onRenameMaterial(m.id, renameValue)}
+                    />
+                  ) : (
+                    <>
+                      <button
+                        className="side-material-name"
+                        onClick={() => onSelectMaterial(m.id)}
+                        title={dispName(m)}
+                      >
+                        {/* 极简 1px 灰色线框图标（Notion 风格，无 emoji） */}
+                        {m.extension.toLowerCase() === "pdf" ? (
+                          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true" className="side-material-glyph">
+                            <path d="M4 2.5h5.5L12 5v8.5H4V2.5z" stroke="currentColor" strokeWidth="1" strokeLinejoin="round" />
+                            <path d="M9.5 2.5V5H12" stroke="currentColor" strokeWidth="1" strokeLinejoin="round" />
+                          </svg>
+                        ) : (
+                          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true" className="side-material-glyph">
+                            <path d="M3.5 3c1.2-.8 2.8-.8 4.5 0 1.7-.8 3.3-.8 4.5 0v9.5c-1.2-.8-2.8-.8-4.5 0-1.7-.8-3.3-.8-4.5 0V3z" stroke="currentColor" strokeWidth="1" strokeLinejoin="round" />
+                            <path d="M8 3v9.5" stroke="currentColor" strokeWidth="1" />
+                          </svg>
+                        )}
+                        <span className="side-text">{dispName(m)}</span>
+                      </button>
+                      <button
+                        className="btn ghost rename-btn sm"
+                        title="重命名"
+                        aria-label={`重命名 ${dispName(m)}`}
+                        onClick={() => {
+                          setRenameValue(dispName(m));
+                          setRenamingId(m.id);
+                        }}
+                      >
+                        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                          <path d="M11.5 2.5l2 2L6 12l-2.7.7L4 10l7.5-7.5z" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" />
+                        </svg>
+                      </button>
+                    </>
+                  )}
+                </div>
+                {/* 选中教材 → 缩进章目录（1px 浅灰左边线作视觉分割） */}
+                {isActive && chapters.length > 0 && (
+                  <div className="sidebar-chapters-indent">
+                    <div className="sidebar-materials">
+                      {chapters.map((ch) => (
+                        <button
+                          key={ch.title}
+                          className={`side-chapter ${location.pathname.includes(encodeURIComponent(ch.title)) ? "active" : ""}`}
+                          onClick={() => onSelectNode(m, ch)}
+                          title={ch.title}
+                        >
+                          <span className="side-text side-chapter-name">{ch.title}</span>
+                          <span className="side-chapter-count">{ch.children?.length ?? 0}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })
         )}
       </div>
 
@@ -255,7 +369,7 @@ export default function Sidebar({
             <circle cx="8" cy="8" r="2.2" stroke="currentColor" strokeWidth="1.2" />
             <path d="M8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2M3.6 3.6l1.4 1.4M11 11l1.4 1.4M12.4 3.6L11 5M5 11l-1.4 1.4" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
           </svg>
-          设置
+          <span className="side-text">设置</span>
         </button>
       </nav>
 
@@ -279,3 +393,8 @@ function findNodeByPath(root: KnowledgeNode, title: string): KnowledgeNode | nul
   }
   return null;
 }
+
+const Sidebar = forwardRef<HTMLElement, React.ComponentProps<typeof SidebarInner>>(
+  SidebarInner,
+);
+export default Sidebar;

@@ -494,7 +494,7 @@ export default function PdfReader({
           返回讲解
         </button>
         <span className="pdf-title">
-          {materialName} · {node.title}
+          {node.title || materialName}
         </span>
         <div className="pdf-nav">
           <button

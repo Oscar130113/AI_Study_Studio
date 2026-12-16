@@ -62,6 +62,8 @@ async function main() {
     })(),
   }));
   check(`标题「${side.title}」`, side.title === "AI 老师讲解");
+  const toolbarTitle = await page.evaluate(() => document.querySelector(".pdf-title")?.textContent?.trim() ?? "");
+  check(`工具栏标题含伴读且不重复（${toolbarTitle.slice(0, 26)}…）`, toolbarTitle.includes("教材伴读") && !toolbarTitle.includes("未命名"));
   check(`开始伴读按钮恰 1 个（左面板底部）`, side.startBtn === 1);
   check(`「返回讲解」恰 1 个（顶部）`, side.backBtns === 1);
   check("底部控制区固定可见", side.footVisible);

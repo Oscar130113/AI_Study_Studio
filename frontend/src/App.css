@@ -773,9 +773,8 @@ label {
 
 /* 左：AI 讲解面板 */
 .pdf-side {
-  width: 38%;
+  flex: 0 0 38%;              /* 需求：左栏 35-40% 纯比例，宽屏不被 max-width 锁死 */
   min-width: 300px;
-  max-width: 460px;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;

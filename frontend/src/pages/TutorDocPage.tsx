@@ -19,7 +19,7 @@ export default function TutorDocPage({ material }: { material: Material }) {
       materialId={material.id}
       nodeTitle={nodeTitle}
       materialName={dispName(material)}
-      node={{ title: nodeTitle, summary: sp.get("summary") ?? "", page: Number(sp.get("page")) || undefined }}
+      node={{ title: nodeTitle || "教材伴读", summary: sp.get("summary") ?? "", page: Number(sp.get("page")) || undefined }}
       onClose={() => {
         const chap = sp.get("chapter");
         if (chap) navigate(`/material/${material.id}/chapter/${encodeURIComponent(chap)}`);

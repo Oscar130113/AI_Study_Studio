@@ -8,9 +8,9 @@
 
 :root {
   /* Colors */
-  --color-ink: var(--theme-ink);
-  --color-paper: #f7f6f3;
-  --color-hover-grey: var(--theme-surface-hover);
+  --color-ink: var(--theme-ink, #37352f);
+  --color-paper: var(--theme-bg, #f7f6f3);
+  --color-hover-grey: var(--theme-surface-hover, #efedea);
   --color-hairline: var(--theme-hairline);
   --color-link-blue: #2eaadc;
   --color-marker-red: #b3261e;
@@ -788,12 +788,15 @@ label {
 /* 底部固定控制区：不随讲解流滚动 */
 .pdf-side-foot {
   flex-shrink: 0;
+  min-height: 108px;              /* 保底高度：字幕+按钮永远可见 */
   border-top: 1px solid var(--color-hairline);
   padding: var(--spacing-12) var(--spacing-14);
   display: flex;
   flex-direction: column;
   gap: var(--spacing-8);
   background: var(--surface-white-page);
+  position: relative;
+  z-index: 5;
 }
 .pdf-side-foot .pdf-side-caption {
   position: static;   /* foot 内字幕不需要 sticky */
@@ -884,7 +887,7 @@ label {
   font-size: 11.5px;
   padding: 2px 8px;
   border-radius: 999px;
-  background: var(--theme-quote-bg, var(--theme-quote-bg, var(--theme-quote-bg)));
+  background: var(--theme-quote-bg, var(--theme-quote-bg));
   color: var(--color-ink);
 }
 
@@ -3344,29 +3347,22 @@ label {
    [data-theme="editorial"|"glass"] 覆盖变量全局生效。
    ============================================================ */
 :root {
-  /* Theme tokens — colors */
-  --theme-bg: var(--color-paper, var(--color-paper));             /* 页面底色 */
-  --theme-surface: var(--surface-white-page, var(--surface-white-page))fff;        /* 卡片/面板 */
-  --theme-surface-hover: var(--color-hover-grey, var(--color-hover-grey));  /* hover 灰 */
-  --theme-ink: var(--color-ink, var(--color-ink));            /* 主文字 */
-  --theme-ink-soft: var(--color-ink-soft);
-  --theme-hairline: var(--color-hairline, var(--color-hairline));       /* 分界线 */
-  --theme-accent: var(--color-accent, var(--color-accent));         /* 主强调（链接/选中） */
-  --theme-accent-soft: var(--theme-accent-soft);
-  --theme-highlight: var(--theme-highlight, var(--theme-highlight));   /* 荧光笔 */
-  --theme-quote-bg: var(--theme-quote-bg, var(--theme-quote-bg));   /* 关键句圈画底 */
-  --theme-quote-border: var(--theme-quote-border, var(--theme-quote-border));
-  --theme-caption-bg: var(--theme-caption-bg, var(--theme-caption-bg));   /* 字幕条底 */
+  /* Theme tokens — colors（字面值默认 = Notion 色板；editorial/glass 主题在下方覆盖） */
+  --theme-bg: #f7f6f3;
+  --theme-surface: #ffffff;
+  --theme-surface-hover: #efedea;
+  --theme-ink: #37352f;
+  --theme-ink-soft: rgba(55, 53, 47, 0.6);
+  --theme-hairline: #e9e7e4;
+  --theme-accent: #2eaadc;
+  --theme-accent-soft: rgba(46, 170, 220, 0.12);
+  --theme-highlight: rgba(255, 235, 59, 0.4);
+  --theme-quote-bg: rgba(255, 235, 59, 0.28);
+  --theme-quote-border: rgba(230, 145, 30, 0.85);
+  --theme-caption-bg: rgba(55, 53, 47, 0.72);
 
   /* Theme tokens — shape & type */
   --theme-radius-card: 12px;   /* DESIGN.md rounded.lg */
-  --theme-radius-button: 8px;  /* DESIGN.md rounded.md（矩形按钮，非胶囊） */
-  --theme-font-display: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-  --theme-font-body: var(--theme-font-display);
-  --theme-blur: none;
-  --theme-shadow-card: none;
-  --theme-shadow-popover: 0 8px 24px var(--elevation-popover, var(--elevation-popover));
-}
 
 /* ---- Editorial：编辑杂志风（衬线标题、暖米底、大圆角） ---- */
 [data-theme="editorial"] {
@@ -3464,7 +3460,7 @@ h1, h2, h3, .doc-title, .welcome-greeting, .overview-sub, .plan-title {
   position: sticky;
   top: 48px; /* 工具栏高度下移，避免双 sticky 重叠 */
   z-index: 3;
-  background: var(--theme-caption-bg, var(--theme-caption-bg, var(--theme-caption-bg)));
+  background: var(--theme-caption-bg, var(--theme-caption-bg));
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
   color: var(--surface-white-page, var(--surface-white-page));
@@ -3847,4 +3843,5 @@ h1, h2, h3, .doc-title, .overview-sub, .welcome-greeting {
 }
 @media (prefers-reduced-motion: reduce) {
   .btn.primary:active:not(:disabled) { transform: none; }
+}
 }

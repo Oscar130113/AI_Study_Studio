@@ -49,21 +49,32 @@ export default function PdfReader({
   useEffect(() => setPageInput(String(currentPage)), [currentPage]);
   const pdfScrollRef = useRef<HTMLDivElement>(null);
   const pageRefs = useRef<Map<number, HTMLElement>>(new Map());
-  // 宽度自适应：页宽 = 容器宽 × scale（钳位 320–1200）
+  // 宽度自适应（分屏右栏，双向 fit）：
+  const [pageRatio, setPageRatio] = useState<number | null>(null); // 当前页真实高/宽比（渲染后测量）
+  const pageRatioRef = useRef<number | null>(null);
+  pageRatioRef.current = pageRatio;
   const [baseWidth, setBaseWidth] = useState(760);
   useEffect(() => {
     const el = pdfScrollRef.current;
     if (!el) return;
-    // 宽度自适应（分屏右栏）+ 高度约束：页高 = 宽×1.414 不超容器，避免"底部截断"
-    const ro = new ResizeObserver((entries) => {
-      const rect = entries[0]?.contentRect;
-      const w = rect?.width ?? 760;
-      // fit 宽度优先：PDF 撑满右栏（页面过高时右栏内部滚动），不再被高度压制缩成小图
-      setBaseWidth(Math.max(320, Math.min(1600, Math.round(w - 32))));
-    });
+    const recalc = () => {
+      const r = el.getBoundingClientRect();
+      // 适宽优先：页面撑满右栏宽度（阅读清晰），过高部分右栏内部滚动
+      setBaseWidth(Math.max(320, Math.min(1600, Math.round(r.width - 24))));
+    };
+    const ro = new ResizeObserver(recalc);
     ro.observe(el);
+    recalc();
     return () => ro.disconnect();
   }, []);
+  // 页面比例变化（翻页到不同版式）→ 立即重算
+  useEffect(() => {
+    const el = pdfScrollRef.current;
+    if (el) {
+      const r = el.getBoundingClientRect();
+      setBaseWidth(Math.max(320, Math.min(1600, Math.round(r.width - 24))));
+    }
+  }, [pageRatio]);
 
 
   // ---- 虚拟滚动状态 ----
@@ -649,6 +660,13 @@ export default function PdfReader({
               devicePixelRatio={RENDER_DPR}
               renderTextLayer
               renderAnnotationLayer={false}
+              onRenderSuccess={() => {
+                const cv = pageRefs.current.get(currentPage)?.querySelector(".react-pdf__Page__canvas") as HTMLCanvasElement | null;
+                if (cv && cv.height > 0) {
+                  const ratio = cv.height / cv.width;
+                  setPageRatio((prev) => (prev && Math.abs(prev - ratio) < 0.01 ? prev : ratio));
+                }
+              }}
               onRenderTextLayerSuccess={() => {
                 tryResumeFromPage(currentPage);
                 if (pendingQuotesRef.current?.page === currentPage) {

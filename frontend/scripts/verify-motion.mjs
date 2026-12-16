@@ -113,7 +113,7 @@ async function main() {
     getComputedStyle(document.querySelector(".pdf-side.glow-wrap"), "::before").opacity,
   );
   check(`伴读未激活无微光（opacity ${glowBefore}）`, Number(glowBefore) < 0.3);
-  await page.locator(".pdf-toolbar .btn.primary").first().click();
+  await page.locator(".pdf-start-btn").click();
   await page.waitForTimeout(2500);
   const glowAfter = await page.evaluate(() =>
     getComputedStyle(document.querySelector(".pdf-side.glow-wrap"), "::before").opacity,

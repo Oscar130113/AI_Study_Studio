@@ -26,6 +26,11 @@ async function main() {
       scrollRightGap: Math.round(window.innerWidth - scroll.right),
       ratio: side.width / (side.width + scroll.width),
       winH: window.innerHeight, readerBottom: Math.round(reader.bottom),
+      canvasRatio: (() => {
+        const c = document.querySelector(".react-pdf__Page__canvas");
+        return c ? Math.round((c.height / c.width) * 100) / 100 : 0;
+      })(),
+      scrollH: Math.round(document.querySelector(".pdf-scroll").getBoundingClientRect().height),
     };
   });
   check(`reader 全宽 ${L.readerW}px`, L.readerW >= 1100);
@@ -33,6 +38,7 @@ async function main() {
   check(`左右比例 ${Math.round(L.ratio * 100)}%（35-40%）`, L.ratio >= 0.34 && L.ratio <= 0.42);
   check(`无右侧空白（右距 ${L.scrollRightGap}px）`, L.scrollRightGap < 40);
 
+  log("LDUMP " + JSON.stringify(L));
   // 2. PDF 放大居中（canvas 宽 ≥ 右栏 85%）
   check(`PDF 撑满右栏（canvas ${L.canvasW}px / 右栏 ${L.scrollW}px）`, L.canvasW >= L.scrollW * 0.8);
   const centered = await page.evaluate(() => {

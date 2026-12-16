@@ -69,3 +69,4 @@ Thumbs.db
 
 # Skills 安装器本地配置
 .claude/
+pnpm-lock.yaml

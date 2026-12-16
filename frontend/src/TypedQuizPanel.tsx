@@ -1,7 +1,35 @@
-import { useEffect, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { generateTypedQuiz, gradeTypedQuiz } from "./api";
 import type { TypedGenerateReply, TypedResult } from "./types";
 import MarkdownContent from "./MarkdownContent";
+
+/**
+ * 单题卡片（memo）：某题输入只重渲染该题，其余题目 DOM 稳定不丢焦点。
+ */
+const TypedQuestionCard = memo(function TypedQuestionCard({
+  q,
+  value,
+  onChange,
+}: {
+  q: { index: number; question: string };
+  value: string;
+  onChange: (index: number, text: string) => void;
+}) {
+  return (
+    <div className="quiz-result">
+      <div className="quiz-q md">
+        <MarkdownContent text={`${q.index + 1}. ${q.question}`} />
+      </div>
+      <textarea
+        className="typed-input"
+        rows={4}
+        placeholder="用自己的话写下你的回答…"
+        value={value}
+        onChange={(e) => onChange(q.index, e.target.value)}
+      />
+    </div>
+  );
+});
 
 /**
  * 打字答题模式：AI 出情境题，学生文字作答，AI 判分并给引导性反馈。
@@ -23,17 +51,26 @@ export default function TypedQuizPanel({
   const [score, setScore] = useState(0);
   const [maxScore, setMaxScore] = useState(0);
   const [grading, setGrading] = useState(false);
+  // 过期响应守卫：并发出题请求时只有最新一次允许写状态（防止覆盖已作答内容）
+  const loadSeqRef = useRef(0);
+  // Hooks 规则：所有 hook 必须在任何提前 return 之前声明
+  const onAnswerChange = useCallback((index: number, text: string) => {
+    setAnswers((prev) => prev.map((a, i) => (i === index ? text : a)));
+  }, []);
 
   async function load() {
+    const seq = ++loadSeqRef.current;
     setPhase("loading");
     setError(null);
     try {
       const r = await generateTypedQuiz(materialId, nodeTitle);
+      if (seq !== loadSeqRef.current) return; // 已被更新请求取代，丢弃
       setReply(r);
       setAttemptId(r.attempt_id);
       setAnswers(r.questions.map(() => ""));
       setPhase("answering");
     } catch (e) {
+      if (seq !== loadSeqRef.current) return;
       setError(e instanceof Error ? e.message : String(e));
     }
   }
@@ -116,20 +153,7 @@ export default function TypedQuizPanel({
     <div className="quiz">
       {error && <div className="tutor-error">{error}</div>}
       {reply?.questions.map((q) => (
-        <div key={q.index} className="quiz-result">
-          <div className="quiz-q md">
-            <MarkdownContent text={`${q.index + 1}. ${q.question}`} />
-          </div>
-          <textarea
-            className="typed-input"
-            rows={4}
-            placeholder="用自己的话写下你的回答…"
-            value={answers[q.index] ?? ""}
-            onChange={(e) =>
-              setAnswers((prev) => prev.map((a, i) => (i === q.index ? e.target.value : a)))
-            }
-          />
-        </div>
+        <TypedQuestionCard key={q.index} q={q} value={answers[q.index] ?? ""} onChange={onAnswerChange} />
       ))}
       <button
         className="btn primary quiz-again"

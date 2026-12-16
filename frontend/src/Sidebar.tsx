@@ -39,11 +39,14 @@ function SidebarInner(
   const { materials, uploading, upload, refresh } = useMaterials();
   // 折叠态内聚：Cmd/Ctrl+B 切换；首页（/ 或 /home）自动收起，其余路由展开
   const [collapsed, setCollapsed] = useState(false);
+  // 左缘热区「预览展开」：不改 pinned 状态，只是临时铺开；点击任一入口才固定展开
+  const [peeking, setPeeking] = useState(false);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "b") {
         e.preventDefault();
         setCollapsed((c) => !c);
+        setPeeking(false);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -52,8 +55,61 @@ function SidebarInner(
   const onHome = location.pathname === "/" || location.pathname === "/home";
   useEffect(() => {
     setCollapsed(onHome);
+    if (onHome) setPeeking(false);
   }, [onHome]);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  // 视觉折叠态 = pinned 折叠 且 未处于热区预览
+  const visuallyCollapsed = collapsed && !peeking;
+
+  // 左缘 70px 热区：折叠态悬停 → 预览展开；移开（> 侧栏宽 + 6px）300ms 后收回（防抖不抖动）。
+  // 展开按钮/⌘B 的手动展开是 pinned，不受移开影响。
+  const collapsedRef = useRef(collapsed);
+  collapsedRef.current = collapsed;
+  const peekRef = useRef(peeking);
+  peekRef.current = peeking;
+  const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    const cancelTimer = () => {
+      if (hoverTimerRef.current) {
+        clearTimeout(hoverTimerRef.current);
+        hoverTimerRef.current = null;
+      }
+    };
+    const onMove = (e: MouseEvent) => {
+      const x = e.clientX;
+      if (collapsedRef.current && !peekRef.current) {
+        // 折叠态：进入左缘 70px 热区 → 立即预览展开
+        if (x <= 70) {
+          cancelTimer();
+          setPeeking(true);
+        }
+      } else if (peekRef.current) {
+        // 预览态：鼠标离开侧栏（240px）+ 6px 缓冲 → 300ms 后收回
+        if (x > 246) {
+          if (!hoverTimerRef.current) {
+            hoverTimerRef.current = setTimeout(() => {
+              hoverTimerRef.current = null;
+              setPeeking(false);
+            }, 300);
+          }
+        } else {
+          cancelTimer();
+        }
+      }
+    };
+    window.addEventListener("mousemove", onMove);
+    return () => {
+      window.removeEventListener("mousemove", onMove);
+      cancelTimer();
+    };
+  }, []);
+
+  // 点击侧栏内任何导航入口 = 使用意图 → 固定展开（pinned）
+  const pinExpanded = () => {
+    setCollapsed(false);
+    setPeeking(false);
+  };
 
   // 派生：URL → 高亮状态
   const pathParts = location.pathname.split("/").filter(Boolean);
@@ -72,8 +128,12 @@ function SidebarInner(
   const [renamingId, setRenamingId] = useState<number | null>(null);
   const [renameValue, setRenameValue] = useState("");
 
-  const onSelectMaterial = (id: number) => navigate(`/material/${id}`);
+  const onSelectMaterial = (id: number) => {
+    pinExpanded();
+    navigate(`/material/${id}`);
+  };
   const onNav = (page: NavPage) => {
+    pinExpanded();
     if (page === "home") navigate("/home");
     else navigate(`/${page}`);
   };
@@ -95,6 +155,7 @@ function SidebarInner(
   };
   const onSelectNode = (material: Material, node: KnowledgeNode) => {
     // 章级 → 章网格；节/知识点 → 讲解
+    pinExpanded();
     const isChapter = material.knowledge_tree?.children?.some((c) => c.title === node.title);
     if (isChapter) navigate(`/material/${material.id}/chapter/${encodeURIComponent(node.title)}`);
     else navigate(`/material/${material.id}/chat?node=${encodeURIComponent(node.title)}`);
@@ -147,11 +208,14 @@ function SidebarInner(
   }
 
   return (
-    <aside className={`sidebar ${collapsed ? "collapsed" : ""}`} ref={ref}>
+    <aside className={`sidebar ${visuallyCollapsed ? "collapsed" : ""}`} ref={ref}>
       <div className="sidebar-logo">
         <button
           className="btn ghost sidebar-home-btn"
-          onClick={() => onNav("home")}
+          onClick={() => {
+            pinExpanded();
+            onNav("home");
+          }}
           title="回主页（新建对话）"
           aria-label="回主页"
         >
@@ -160,7 +224,10 @@ function SidebarInner(
         <span className="logo-name">AI 学习系统</span>
         <button
           className="btn ghost sidebar-collapse"
-          onClick={() => setCollapsed((c) => !c)}
+          onClick={() => {
+            setPeeking(false);
+            setCollapsed((c) => !c);
+          }}
           title={collapsed ? "展开侧边栏 (⌘B)" : "折叠侧边栏 (⌘B)"}
           aria-label={collapsed ? "展开侧边栏" : "折叠侧边栏"}
         >

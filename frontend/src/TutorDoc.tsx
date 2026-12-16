@@ -44,8 +44,13 @@ export default function TutorDoc({
     setView("chat");
     setError(null);
     void send("", []);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exact-deps
   }, [nodeTitle, materialId]);
+
+  // 进入伴读视图：画布回到顶部（伴读是全宽分屏工作台，不需要讲解的滚动位置）
+  useEffect(() => {
+    if (view === "pdf") document.querySelector(".canvas")?.scrollTo({ top: 0 });
+  }, [view]);
 
   // 新消息后滚动到底部
   useEffect(() => {
@@ -76,6 +81,24 @@ export default function TutorDoc({
     void send(text, history);
   }
 
+  // 伴读视图独占画布（全宽全高分屏）；非伴读视图保持 708px 阅读排版
+  if (view === "pdf" && node) {
+    return (
+      <div className="pdf-reader">
+        <PdfErrorBoundary onExit={() => setView("chat")}>
+          <Suspense fallback={<div className="quiz-loading">PDF 阅读器加载中…</div>}>
+            <PdfReader
+              materialId={materialId}
+              materialName={materialName}
+              node={node}
+              onClose={() => setView("chat")}
+            />
+          </Suspense>
+        </PdfErrorBoundary>
+      </div>
+    );
+  }
+
   return (
     <div className="doc-view">
       <div className="doc-scroll">
@@ -100,18 +123,6 @@ export default function TutorDoc({
               nodeTitle={nodeTitle}
               materialName={materialName}
             />
-          )}
-          {view === "pdf" && (
-            <PdfErrorBoundary onExit={() => setView("chat")}>
-              <Suspense fallback={<div className="quiz-loading">PDF 阅读器加载中…</div>}>
-                <PdfReader
-                  materialId={materialId}
-                  materialName={materialName}
-                  node={node ?? { title: nodeTitle, page: 1 }}
-                  onClose={() => setView("chat")}
-                />
-              </Suspense>
-            </PdfErrorBoundary>
           )}
           {view === "chat" && (
             <div className="doc-body">
@@ -161,7 +172,7 @@ export default function TutorDoc({
         </article>
       </div>
 
-      {/* 底部固定追问栏 */}
+      {/* 底部固定追问栏：非讲解视图只提供「返回讲解」以外的功能切换（返回由工具栏唯一承担） */}
       <div className="doc-composer">
         <div className="doc-composer-inner">
           {view !== "chat" ? (

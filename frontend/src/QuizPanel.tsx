@@ -1,9 +1,47 @@
-import { useEffect, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { generateQuiz, submitQuiz } from "./api";
 import type { QuestionResult, QuizQuestion } from "./types";
 import MarkdownContent from "./MarkdownContent";
 
 type Phase = "loading" | "answering" | "result";
+
+/**
+ * 单题卡片（memo）：点选某题只重渲染该题，其余题目的 DOM 保持稳定——
+ * 12 个 Markdown 实例整体重解析会让快速连点落在被替换的 DOM 上（选择丢失）。
+ */
+const QuizQuestionCard = memo(function QuizQuestionCard({
+  q,
+  picked,
+  onPick,
+}: {
+  q: QuizQuestion;
+  picked: string;
+  onPick: (index: number, label: string) => void;
+}) {
+  return (
+    <div className="quiz-result">
+      <div className="quiz-q md">
+        <MarkdownContent text={`${q.index + 1}. ${q.question}`} />
+      </div>
+      <div className="quiz-opts">
+        {q.options.map((o) => (
+          <label
+            key={o.label}
+            className={`quiz-opt clickable ${picked === o.label ? "picked" : ""}`}
+          >
+            <input
+              type="radio"
+              name={`q${q.index}`}
+              checked={picked === o.label}
+              onChange={() => onPick(q.index, o.label)}
+            />
+            <b>{o.label}.</b> <MarkdownContent text={o.text} />
+          </label>
+        ))}
+      </div>
+    </div>
+  );
+});
 
 /** 测评视图：生成 3 道选择题 → 作答 → 评分与逐题解析。 */
 export default function QuizPanel({
@@ -21,17 +59,27 @@ export default function QuizPanel({
   const [results, setResults] = useState<QuestionResult[]>([]);
   const [score, setScore] = useState(0);
   const [submitting, setSubmitting] = useState(false);
+  // 过期响应守卫：StrictMode 双挂载/快速重开会产生并发出题请求，
+  // 慢的那次落地时会重置 picked——只有最新一次请求允许写状态。
+  const loadSeqRef = useRef(0);
+  // Hooks 规则：所有 hook 必须在任何提前 return 之前声明
+  const onPick = useCallback((index: number, label: string) => {
+    setPicked((prev) => prev.map((p, i) => (i === index ? label : p)));
+  }, []);
 
   async function load() {
+    const seq = ++loadSeqRef.current;
     setPhase("loading");
     setError(null);
     try {
       const reply = await generateQuiz(materialId, nodeTitle);
+      if (seq !== loadSeqRef.current) return; // 已被更新请求取代，丢弃
       setAttemptId(reply.attempt_id);
       setQuestions(reply.questions);
       setPicked(reply.questions.map(() => ""));
       setPhase("answering");
     } catch (e) {
+      if (seq !== loadSeqRef.current) return;
       setError(e instanceof Error ? e.message : String(e));
     }
   }
@@ -125,29 +173,7 @@ export default function QuizPanel({
     <div className="quiz">
       {error && <div className="tutor-error">{error}</div>}
       {questions.map((q) => (
-        <div key={q.index} className="quiz-result">
-          <div className="quiz-q md">
-            <MarkdownContent text={`${q.index + 1}. ${q.question}`} />
-          </div>
-          <div className="quiz-opts">
-            {q.options.map((o) => (
-              <label
-                key={o.label}
-                className={`quiz-opt clickable ${picked[q.index] === o.label ? "picked" : ""}`}
-              >
-                <input
-                  type="radio"
-                  name={`q${q.index}`}
-                  checked={picked[q.index] === o.label}
-                  onChange={() =>
-                    setPicked((prev) => prev.map((p, i) => (i === q.index ? o.label : p)))
-                  }
-                />
-                <b>{o.label}.</b> <MarkdownContent text={o.text} />
-              </label>
-            ))}
-          </div>
-        </div>
+        <QuizQuestionCard key={q.index} q={q} picked={picked[q.index]} onPick={onPick} />
       ))}
       <button className="btn primary quiz-again" onClick={() => void onSubmit()} disabled={!allAnswered || submitting}>
         {submitting ? "提交中…" : allAnswered ? "提交答案" : "答完全部题目后提交"}

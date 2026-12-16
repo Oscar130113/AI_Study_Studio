@@ -54,6 +54,7 @@
 
   /* Layout */
   --page-max-width: 708px;
+  --doc-composer-width: 708px;
   --section-gap: 48px;
   --card-padding: 16px;
   --element-gap: 8px;
@@ -344,7 +345,10 @@ label {
   bottom: -32px;             /* canvas 有 padding，sticky 到可视区底部 */
   z-index: 5;
   padding: 12px 0 16px;
-  background: transparent;  /* 渐变遮挡 danger 区文本——footer 透明，靠 sticky 位置自身即可 */
+  /* 不透明底色：sticky 悬浮时遮住下方滚过的内容，而不是叠印在上面 */
+  background: var(--theme-surface, var(--color-paper));
+  border-top: 1px solid var(--color-hairline);
+  margin-top: var(--spacing-16);
 }
 
 .settings-tabs {
@@ -468,6 +472,10 @@ label {
 .canvas:has(.pdf-reader),
 .canvas:has(.overview) {
   padding: var(--spacing-24) var(--spacing-32) var(--spacing-32);
+}
+/* 伴读为满高工作台：去掉画布 padding，高度链由 .pdf-reader 自管 */
+.canvas:has(.pdf-reader) {
+  padding: 0;
 }
 
 /* 所有画布内容统一 708px 上限、左对齐 */
@@ -632,7 +640,7 @@ label {
   position: relative;
   width: 100%;
   max-width: none;
-  height: calc(100vh - 96px);   /* 占满顶栏以下全部高度，无半截截断 */
+  height: 100vh;               /* 画布已零 padding：正好占满视口高 */
   display: flex;
   flex-direction: column;
   gap: var(--spacing-12);
@@ -773,7 +781,8 @@ label {
 
 /* 左：AI 讲解面板 */
 .pdf-side {
-  flex: 0 0 38%;              /* 需求：左栏 35-40% 纯比例，宽屏不被 max-width 锁死 */
+  /* 需求：约 35%，1440 宽屏落在 340-380px；窄屏保底 300px 不挤压 */
+  flex: 0 0 clamp(300px, 34%, 380px);
   min-width: 300px;
   flex-shrink: 0;
   display: flex;
@@ -3336,9 +3345,14 @@ label {
   flex-shrink: 0;
 }
 
-/* ---- 补齐：设置页根（继承 page-card） ---- */
-.settings-page {
-  max-width: 708px;
+/* ---- 补齐：设置页根（统一 880px，前面 .page-card 规则的 708px 由这里覆盖） ---- */
+.page-card.settings-page {
+  max-width: 880px;
+}
+
+/* ---- 补齐：侧栏 --spacing-14（伴读 foot 引用） ---- */
+:root {
+  --spacing-14: 14px;
 }
 
 /* ============================================================
@@ -3362,11 +3376,49 @@ label {
 
   /* Theme tokens — shape & type */
   --theme-radius-card: 12px;   /* DESIGN.md rounded.lg */
+  --theme-radius-button: 4px;  /* DESIGN.md rounded.xs */
 
-/* ---- Editorial：编辑杂志风（衬线标题、暖米底、大圆角） ---- */
+  /* 派生语义 token（全站统一取值，避免 var(var(var())) 循环/未定义） */
+  --color-accent: var(--theme-accent);
+  --color-accent-soft: var(--theme-accent-soft);
+  --color-ink-soft: var(--theme-ink-soft);
+  --color-ink-muted: var(--theme-ink-soft);
+  --color-surface-step: var(--theme-surface-hover);
+  --color-btn-active: var(--theme-surface-hover);
+  --color-btn-primary-hover: color-mix(in srgb, var(--theme-ink) 88%, var(--theme-bg));
+  --color-warn-bg: #fdf3dd;
+  --color-danger-border: #f0d4d1;
+  --color-danger-bg: #fdf1f0;
+  --color-press-shadow: rgba(15, 15, 15, 0.18);
+  --elevation-hairline: 0 1px 3px rgba(15, 15, 15, 0.05);
+  --elevation-popover: 0 8px 24px rgba(15, 15, 15, 0.12);
+
+  /* 动效组件 token */
+  --tilt-glow: rgba(46, 170, 220, 0.08);
+  --tilt-glow-x: 50%;
+  --tilt-glow-y: 50%;
+  --tilt-glow-o: 0;
+  --press-shadow: inset 0 0 0 rgba(0, 0, 0, 0);
+  --glow-accent-strong: rgba(46, 170, 220, 0.35);
+  --glow-accent-side: rgba(46, 170, 220, 0.28);
+  --glow-accent-faint: rgba(46, 170, 220, 0.06);
+
+  /* Stageshow 宣传卡片 token（/demo-card 预览页） */
+  --stage-accent-soft: rgba(46, 170, 220, 0.1);
+  --stage-accent-border: rgba(46, 170, 220, 0.45);
+  --stage-chip-bg: rgba(255, 235, 59, 0.28);
+  --stage-line-strong: #d9d6d0;
+  --stage-hl-a: rgba(255, 235, 59, 0.4);
+  --stage-hl-b: rgba(255, 235, 59, 0.08);
+  --stage-fig-a: #eef3f6;
+  --stage-fig-b: #dfe7ee;
+
+  /* ---- Editorial：编辑杂志风（衬线标题、暖米底、大圆角） ---- */
+}
+
 [data-theme="editorial"] {
   --theme-bg: #f6f1e7;
-  --theme-surface: var(--surface-white-page, var(--surface-white-page))df8;
+  --theme-surface: #fffdf7;
   --theme-surface-hover: #efe7d6;
   --theme-ink: #2b2418;
   --theme-ink-soft: rgba(43, 36, 24, 0.62);
@@ -3376,7 +3428,7 @@ label {
   --theme-highlight: rgba(255, 196, 92, 0.45);
   --theme-quote-bg: rgba(255, 196, 92, 0.3);
   --theme-quote-border: rgba(180, 85, 45, 0.8);
-  --theme-caption-bg: var(--theme-caption-bg);
+  --theme-caption-bg: rgba(43, 36, 24, 0.78);
   --theme-radius-card: 10px;
   --theme-radius-button: 8px;
   --theme-font-display: "Songti SC", "Noto Serif SC", Georgia, "Times New Roman", serif;
@@ -3397,12 +3449,37 @@ label {
   --theme-highlight: rgba(126, 226, 255, 0.5);
   --theme-quote-bg: rgba(126, 226, 255, 0.3);
   --theme-quote-border: rgba(79, 124, 255, 0.8);
-  --theme-caption-bg: var(--theme-caption-bg);
+  --theme-caption-bg: rgba(28, 39, 51, 0.72);
   --theme-radius-card: 16px;
   --theme-radius-button: 12px;
   --theme-blur: saturate(180%) blur(18px);
   --theme-shadow-card: 0 8px 32px rgba(28, 39, 51, 0.12);
   --theme-shadow-popover: 0 12px 40px rgba(28, 39, 51, 0.18);
+}
+
+/* Editorial/Glass 主题下派生 token 同步换色 */
+[data-theme="editorial"] {
+  --color-accent: #b4552d;
+  --color-accent-soft: rgba(180, 85, 45, 0.12);
+  --color-ink-soft: rgba(43, 36, 24, 0.62);
+  --color-ink-muted: rgba(43, 36, 24, 0.55);
+  --color-btn-primary-hover: #4a3d28;
+  --tilt-glow: rgba(180, 85, 45, 0.08);
+  --glow-accent-strong: rgba(180, 85, 45, 0.32);
+  --glow-accent-side: rgba(180, 85, 45, 0.26);
+  --glow-accent-faint: rgba(180, 85, 45, 0.06);
+}
+
+[data-theme="glass"] {
+  --color-accent: #4f7cff;
+  --color-accent-soft: rgba(79, 124, 255, 0.14);
+  --color-ink-soft: rgba(28, 39, 51, 0.6);
+  --color-ink-muted: rgba(28, 39, 51, 0.55);
+  --color-btn-primary-hover: #3a5fd9;
+  --tilt-glow: rgba(79, 124, 255, 0.1);
+  --glow-accent-strong: rgba(79, 124, 255, 0.32);
+  --glow-accent-side: rgba(79, 124, 255, 0.26);
+  --glow-accent-faint: rgba(79, 124, 255, 0.06);
 }
 
 /* ═══ Token 应用：核心表面随主题切换 ═══ */
@@ -3485,11 +3562,9 @@ h1, h2, h3, .doc-title, .welcome-greeting, .overview-sub, .plan-title {
   gap: var(--spacing-16);
   padding: 8px 0 2px;
   flex-shrink: 0;
-}
-
-/* 翻页栏归右栏（教材下方） */
-.pdf-split ~ .pdf-pager {
-  margin-left: calc(38% + var(--spacing-16));
+  /* 对齐右栏（教材正下方）：左栏 flex-basis clamp(300px,34%,380px)+16px gap，
+     与 .pdf-side 实际占宽公式一致 */
+  padding-left: calc(clamp(300px, 34%, 380px) + var(--spacing-16));
 }
 
 .pdf-pager-btn {
@@ -3842,7 +3917,6 @@ h1, h2, h3, .doc-title, .overview-sub, .welcome-greeting {
 }
 @media (prefers-reduced-motion: reduce) {
   .btn.primary:active:not(:disabled) { transform: none; }
-}
 }
 
 /* ── 折叠态头部：logo 与展开键垂直排列（都居中、都可见）── */

@@ -24,7 +24,7 @@ from . import models
 from .database import SessionLocal
 from .deepseek_client import DeepSeekError, chat_json
 from .json_utils import safe_loads
-from .settings import deepseek_params, load_settings
+from .settings import deepseek_params, load_settings, persona_snippet
 from .tutor import _context_block, load_tree
 
 logger = logging.getLogger(__name__)

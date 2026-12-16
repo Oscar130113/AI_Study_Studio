@@ -2891,8 +2891,8 @@ label {
 .sidebar.collapsed .sidebar-empty,
 .sidebar.collapsed .side-chapter-count,
 .sidebar.collapsed .side-material .rename-btn {
-  opacity: 0;
-  pointer-events: none;              /* 隐藏期间防误触 */
+  display: none !important;          /* 彻底移出布局：折叠态只留图标，绝不撑坏布局 */
+  pointer-events: none;
 }
 
 /* 折叠时：搜索框与整个教材列表收缩为不可交互（宽高都收进 64px） */
@@ -3844,4 +3844,44 @@ h1, h2, h3, .doc-title, .overview-sub, .welcome-greeting {
 @media (prefers-reduced-motion: reduce) {
   .btn.primary:active:not(:disabled) { transform: none; }
 }
+}
+
+/* ── 折叠态头部：logo 与展开键垂直排列（都居中、都可见）── */
+.sidebar.collapsed .sidebar-logo {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+  height: auto;                    /* 覆盖通用 40px 行高：logo+展开键竖排两行 */
+  min-height: 0;
+}
+.sidebar.collapsed .sidebar-collapse {
+  opacity: 1 !important;
+  pointer-events: auto !important;
+  display: inline-flex !important;   /* 展开键常驻可见 */
+}
+/* 折叠态双按钮堆叠且区分：新建对话用对话气泡 SVG（JSX 已带），上传保持加号 */
+
+/* ── 折叠态图标区分：新建对话在折叠时显示气泡 ── */
+.sidebar .new-chat-btn .icon-collapsed { display: none; }
+.sidebar.collapsed .new-chat-btn .icon-expanded { display: none; }
+.sidebar.collapsed .new-chat-btn .icon-collapsed { display: block; }
+
+/* ── 折叠态展开键：高可见性（圆形底 + 边框 + hover 反色）── */
+.sidebar.collapsed .sidebar-collapse {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  justify-content: center;
+  align-items: center;
+  border: 1px solid var(--color-hairline);
+  border-radius: 999px;
+  background: var(--surface-white-page);
+  box-shadow: 0 1px 3px rgba(15, 15, 15, 0.08);
+  color: var(--color-ink);
+}
+.sidebar.collapsed .sidebar-collapse:hover {
+  background: var(--color-hover-grey);
+  border-color: var(--color-ink-soft);
 }

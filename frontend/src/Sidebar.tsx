@@ -224,11 +224,15 @@ function SidebarInner(
       <button
         className="btn new-chat-btn"
         onClick={() => onNav("home")}
-        title="回主页开始新对话"
+        title="新建对话"
       >
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        {/* 展开态：加号+底线；折叠态：对话气泡（区分上传加号） */}
+        <svg className="icon-expanded" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
           <path d="M8 3.5v9M3.5 8h9" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
           <path d="M5.5 12.5h5" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" opacity="0.5" />
+        </svg>
+        <svg className="icon-collapsed" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="M13.5 8a5.5 4.6 0 0 1-8.2 4L2.5 13l.9-2.6A4.6 4.6 0 1 1 13.5 8z" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" />
         </svg>
         <span className="side-text">新建对话</span>
       </button>

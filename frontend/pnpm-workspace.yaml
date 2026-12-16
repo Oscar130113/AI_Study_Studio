@@ -1,8 +1,9 @@
 packages:
   - .
 allowBuilds:
-  canvas: true
-  esbuild: true
+  canvas: set this to true or false
+  esbuild: set this to true or false
 onlyBuiltDependencies:
   - esbuild
   - canvas
+verifyDepsBeforeRun: false

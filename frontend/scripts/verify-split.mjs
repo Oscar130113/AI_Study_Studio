@@ -35,12 +35,13 @@ async function main() {
   });
   check(`reader 全宽 ${L.readerW}px`, L.readerW >= 1100);
   check(`reader 高度 ${L.readerH}px 到视口底（${L.readerBottom} ≤ 900）`, L.readerBottom <= L.winH && L.readerH > 700);
-  check(`左右比例 ${Math.round(L.ratio * 100)}%（35-40%）`, L.ratio >= 0.34 && L.ratio <= 0.42);
+  check(`左右比例 ${Math.round(L.ratio * 100)}%（32-38%，目标 35%）`, L.ratio >= 0.32 && L.ratio <= 0.38);
   check(`无右侧空白（右距 ${L.scrollRightGap}px）`, L.scrollRightGap < 40);
 
   log("LDUMP " + JSON.stringify(L));
   // 2. PDF 放大居中（canvas 宽 ≥ 右栏 85%）
-  check(`PDF 撑满右栏（canvas ${L.canvasW}px / 右栏 ${L.scrollW}px）`, L.canvasW >= L.scrollW * 0.8);
+    check(`PDF fit-page 完整容纳（canvas ${L.canvasW}px，页高 ${L.canvasH} ≤ 容器 ${L.scrollH}）`,
+    L.canvasH <= L.scrollH + 4);
   const centered = await page.evaluate(() => {
     const c = document.querySelector(".react-pdf__Page__canvas").getBoundingClientRect();
     const s = document.querySelector(".pdf-scroll").getBoundingClientRect();

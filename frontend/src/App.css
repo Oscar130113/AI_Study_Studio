@@ -755,19 +755,23 @@ label {
 }
 
 .pdf-scroll {
-  /* 分屏右栏：flex 自适应高度；单页渲染居中 + 高度自适应不截断 */
+  /* 分屏右栏：默认 fit-page 整页容纳；用户放大后纵向滚动，横向禁止 */
   flex: 1;
   min-width: 0;
   min-height: 0;
-  overflow: auto;              /* 缩放过大时右栏内部滚动，绝不被底部栏裁切 */
+  overflow-y: auto;
+  overflow-x: hidden;          /* 需求 3：禁横向滚动条 */
   display: flex;
   flex-direction: column;
-  align-items: center;
-  justify-content: flex-start;
+  align-items: center;         /* 页面水平居中 */
+  padding: 24px;               /* 需求 2：固定 24px，W = clientWidth - 48 */
   border: 1px solid var(--color-hairline);
   border-radius: var(--radius-cards);
   background: var(--surface-white-page);
-  padding: var(--spacing-8);
+}
+/* 文本层溢出裁剪（防止 textLayer span 超出 canvas 触发横向滚动） */
+.pdf-scroll .react-pdf__Page__textContent {
+  overflow: hidden;
 }
 
 /* ── 教材伴读左右分屏 ── */
@@ -781,8 +785,8 @@ label {
 
 /* 左：AI 讲解面板 */
 .pdf-side {
-  /* 需求：约 35%，1440 宽屏落在 340-380px；窄屏保底 300px 不挤压 */
-  flex: 0 0 clamp(300px, 34%, 380px);
+  /* 需求 2：左栏 35%（≈360px），右栏 flex:1 占满剩余；窄屏保底 300px */
+  flex: 0 0 35%;
   min-width: 300px;
   flex-shrink: 0;
   display: flex;
@@ -3951,7 +3955,7 @@ h1, h2, h3, .doc-title, .overview-sub, .welcome-greeting {
   border: 1px solid var(--color-hairline);
   border-radius: 999px;
   background: var(--surface-white-page);
-  box-shadow: 0 1px 3px rgba(15, 15, 15, 0.08);
+  box-shadow: var(--elevation-key);
   color: var(--color-ink);
 }
 .sidebar.collapsed .sidebar-collapse:hover {

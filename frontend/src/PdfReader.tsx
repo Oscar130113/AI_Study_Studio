@@ -50,31 +50,45 @@ export default function PdfReader({
   const pdfScrollRef = useRef<HTMLDivElement>(null);
   const pageRefs = useRef<Map<number, HTMLElement>>(new Map());
   // 宽度自适应（分屏右栏，双向 fit）：
-  const [pageRatio, setPageRatio] = useState<number | null>(null); // 当前页真实高/宽比（渲染后测量）
+  /**
+   * 缩放单一基准（需求 1-3）：
+   * - ResizeObserver 只测量右栏可用宽 W = clientWidth - 48（padding 24×2）与高 H = clientHeight - 48；
+   * - renderWidth = min(W, H ÷ 页面高宽比)（Fit Page 优先，整页完整可见不裁切）；
+   * - 只把 renderWidth 传给 <Page width>；scale 是独立用户倍率（默认 1.0 显示 100%），
+   *   窗口变化只重算 renderWidth，绝不改倍率；
+   * - 页面宽高比由渲染完成的 canvas 测量（每页真实比例），测量前用 A4 1.414 兜底。
+   * 注意：renderWidth 的容器高度按"溢出可见高度"计——即 fit-page 时页面完整容纳，纵向不裁切。
+   */
+  const [pageRatio, setPageRatio] = useState<number | null>(null); // 当前页真实 高/宽 比
   const pageRatioRef = useRef<number | null>(null);
   pageRatioRef.current = pageRatio;
-  const [baseWidth, setBaseWidth] = useState(760);
+  // 页面比例变化（翻页到不同版式）→ fit-page 重算（ResizeObserver 不感知内容变化）
+  useEffect(() => {
+    const el = pdfScrollRef.current;
+    if (!el) return;
+    const W = el.clientWidth - 48;
+    const H = el.clientHeight - 48;
+    const ratio = pageRatio ?? 1.414;
+    setFitWidth(Math.max(320, Math.round(Math.min(W, H * ratio))));
+  }, [pageRatio]);
+  const [fitWidth, setFitWidth] = useState(700); // fit-page 基准宽（倍率 1.0 时的渲染宽）
   useEffect(() => {
     const el = pdfScrollRef.current;
     if (!el) return;
     const recalc = () => {
-      const r = el.getBoundingClientRect();
-      // 适宽优先：页面撑满右栏宽度（阅读清晰），过高部分右栏内部滚动
-      setBaseWidth(Math.max(320, Math.min(1600, Math.round(r.width - 24))));
+      const W = el.clientWidth - 48;   // padding 24×2
+      const H = el.clientHeight - 48;
+      const ratio = pageRatioRef.current ?? 1.414; // 高/宽
+      // Fit Page（需求 3 字面语义）：整页完整容纳、水平垂直居中、零滚动条
+      // renderWidth = min(W, H ÷ ratio)；想看大图用缩放 +/−（倍率独立，不影响基准）
+      const w = Math.min(W, H / ratio);
+      setFitWidth(Math.max(320, Math.round(w)));
     };
     const ro = new ResizeObserver(recalc);
     ro.observe(el);
     recalc();
     return () => ro.disconnect();
   }, []);
-  // 页面比例变化（翻页到不同版式）→ 立即重算
-  useEffect(() => {
-    const el = pdfScrollRef.current;
-    if (el) {
-      const r = el.getBoundingClientRect();
-      setBaseWidth(Math.max(320, Math.min(1600, Math.round(r.width - 24))));
-    }
-  }, [pageRatio]);
 
 
   // ---- 虚拟滚动状态 ----
@@ -87,6 +101,10 @@ export default function PdfReader({
   const [highlight, setHighlight] = useState<{ page: number; rects: DOMRect[] } | null>(null);
   /** PDF 文档级加载失败信息（显式展示，不白屏） */
   const [docError, setDocError] = useState<string | null>(null);
+  // 标题兜底：节点名空或"未命名"→ 回落教材名（禁止"未命名节点"出现在 UI）
+  const nodeTitleSafe = !node.title || node.title.includes("未命名")
+    ? materialName
+    : node.title;
   /** 教材伴读：真人语音播放器 + 当前段词级时间戳 */
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const boundariesRef = useRef<TtsBoundary[]>([]);
@@ -494,7 +512,7 @@ export default function PdfReader({
           返回讲解
         </button>
         <span className="pdf-title">
-          {node.title || materialName}
+          {nodeTitleSafe}
         </span>
         <div className="pdf-nav">
           <button
@@ -656,7 +674,7 @@ export default function PdfReader({
             <Page
               key={currentPage}
               pageNumber={currentPage}
-              width={Math.round(baseWidth * scale)}
+              width={Math.round(fitWidth * scale)}
               devicePixelRatio={RENDER_DPR}
               renderTextLayer
               renderAnnotationLayer={false}

@@ -67,6 +67,10 @@ export default function PlanPage() {
   const [materialId, setMaterialId] = useState<number | null>(
     materials.length > 0 ? materials[0].id : null,
   );
+  // materials 异步到货后补选第一个教材（useState 初值只取首渲染一次，直接依赖会漏）
+  useEffect(() => {
+    setMaterialId((cur) => cur ?? materials[0]?.id ?? null);
+  }, [materials]);
   const [plan, setPlan] = useState<StudyPlan | null>(null);
   const [planLoading, setPlanLoading] = useState(false);
   const [generating, setGenerating] = useState(false);

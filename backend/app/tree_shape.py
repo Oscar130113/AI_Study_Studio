@@ -46,7 +46,7 @@ def _lift(node: dict[str, Any]) -> dict[str, Any]:
     if parts:
         extra = "；".join(p for p in parts if p)[:300]
         summary = f"{summary}（含：{extra}）" if summary else f"涵盖：{extra}"
-    return _mk(node.get("title") or "未命名", summary)
+    return _mk((node.get("title") or "").strip() or "补充知识点", summary)
 
 
 def flatten_to_3_levels(root: dict[str, Any]) -> dict[str, Any]:

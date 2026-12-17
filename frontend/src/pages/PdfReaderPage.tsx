@@ -11,6 +11,9 @@ export default function PdfReaderPage({ material }: { material: Material }) {
   const navigate = useNavigate();
   const [sp] = useSearchParams();
   const page = Number(sp.get("page")) || undefined;
+  // 标题：优先 query 的章节/知识点名；空或"未命名"回落教材名（禁止出现"未命名节点"）
+  const rawTitle = sp.get("title") ?? "";
+  const nodeTitle = !rawTitle || rawTitle.includes("未命名") ? `教材伴读` : rawTitle;
 
   return (
     <PdfErrorBoundary onExit={() => navigate(`/material/${material.id}`)}>
@@ -18,7 +21,7 @@ export default function PdfReaderPage({ material }: { material: Material }) {
         <PdfReader
           materialId={material.id}
           materialName={dispName(material)}
-          node={{ title: `${dispName(material)} · 教材伴读`, page }}
+          node={{ title: page ? `${nodeTitle}（第 ${page} 页）` : `${nodeTitle}`, page }}
           onClose={() => navigate(`/material/${material.id}`)}
         />
       </Suspense>

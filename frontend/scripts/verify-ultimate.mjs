@@ -76,7 +76,7 @@ async function main() {
   await page.press(".pdf-pager-input", "Enter");
   await page.waitForTimeout(1400);
   check("直达 118", (await page.evaluate(() => document.querySelector(".pdf-pager-input")?.value)) === "118");
-  await page.locator(".pdf-toolbar .btn.primary").first().click();
+  await page.locator(".pdf-start-btn").click();
   let audioSeen = false, kqSeen = false, capSeen = false;
   for (let i = 0; i < 6; i++) {
     await page.waitForTimeout(30000);

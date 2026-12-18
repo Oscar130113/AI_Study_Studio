@@ -44,13 +44,36 @@ AI 结合知识树结构与错题分布，生成一份按天编排的复习任�
 正文末尾自动维护「学习日志」与「错题记录」小节。回写是 fail-soft 的——
 文件库缺失或损坏只记日志，不影响主流程。
 
-### 🎧 教材伴读（左右分屏）
+### 🎧 教材伴读（左右分屏 · 按知识点整节备课）
 点「教材伴读」进入分屏工作台：左侧 38% 是 AI 讲解对话流——逐段讲解、
 当前段高亮、毛玻璃字幕条、暂停/语速/自动翻页控制；右侧 62% 是教材单页渲染。
+
+**以知识点为单位一次性备课**（不再逐页割裂）：进入伴读时读取该知识点
+`page_start..page_end` 的**全部原文**，一次性生成一份「整节备课稿」——按教学逻辑
+（概念→例子→步骤→易错点→小结）组织，每段标注对应教材页码。播放时按稿顺序连续播报，
+到某段就自动翻到该页并圈画关键句，**语音不因翻页中断**，也不逐页反问。
+左栏头部显示「整节 · 第 x–y 页」标记。
 edge-tts 真人音色（晓晓/云希/晓伊/云健，设置页可切换+试听）朗读 AI 讲解，
 朗读到哪一句，右侧教材对应句子被淡黄荧光笔**整句**点亮——字符级 Range 定位、
 同行矩形合并、随讲解时长从左到右平滑扫过（`mix-blend-mode: multiply`，不遮字）。
 单页渲染 + 页码实时联动（按钮/键盘 ←→/直达），182 页教材也只在内存里保留 1 页 canvas。
+
+**知识点 → 教材页码定位**：解析时让 AI 输出 `page`，并用「标题线索 → 摘要探针 → 父章节回退 →
+邻近节点回退」四层策略兜底（自动跳过目录页与封面），再按同级节点推算 `page_end`。
+点任意知识点进伴读即跳到对应页；无页码时提示「未定位到原书页码，已从第 1 页开始」。
+已有教材可运行 `backend/backfill_pages.py` 回填。
+
+### 🎓 双回答模式（自学 / 辅导）
+设置页「回答模式」或讲解页/首页的快速胶囊一键切换，持久化到本地与后端：
+- **自学模式（默认）**：直接、完整、清晰地讲透知识点——核心概念 → 生活类比 → 方法步骤（≤5 条）→
+  易错点/口诀 → 自测建议，250-400 字，**不反问卡流程**；
+- **辅导模式**：苏格拉底式引导，每次只讲一小步（≤150 字），**必以一个启发性问题结尾**。
+切换后立即按新模式重新讲解，并提示「已切换模式，重新讲解」。
+
+### 🧭 自定义指令（Custom Instructions）
+设置页可写一段学习偏好（≤500 字，如「我是初二学生，请多用生活例子，公式步骤写详细」），
+该指令会注入**全部 8 处 AI System Prompt**（讲解 / 全局对话 / 伴读 / 选择题 / 打字出题 / 判分 /
+学习计划 / 闪卡）。优先级低于回答模式结构，不得越过安全与学科边界；支持示例填入与一键清空。
 
 ### 🎨 三主题与设计系统
 基于 CSS 变量的三套主题：**默认 Notion**（纸质中性）、**Editorial**（暖米+宋体标题+大圆角）、
@@ -74,12 +97,21 @@ URL 是导航唯一真相——前进/后退/刷新天然保持状态，未知�
 
 ## 界面截图
 
-![首页](frontend/debug-shots/final-01-home.png)
-![教材概览](frontend/debug-shots/final-02-overview.png)
-![教材伴读分屏](frontend/debug-shots/final-04-companion.png)
-![Editorial 主题](frontend/debug-shots/final-05-theme-editorial.png)
-![Glassmorphism 主题](frontend/debug-shots/final-06-theme-glass.png)
-![学习计划](frontend/debug-shots/final-08-plan.png)
+| 首页 / 新建对话 | 教材概览 |
+|---|---|
+| ![首页](docs/screenshots/home.png) | ![概览](docs/screenshots/overview.png) |
+
+| 教材伴读（整节备课 · 跨页连续） | 知识点讲解（工具胶囊） |
+|---|---|
+| ![伴读](docs/screenshots/companion-scope.png) | ![讲解](docs/screenshots/tutor-doc.png) |
+
+| 设置（回答模式 / 自定义指令） | 学习计划 |
+|---|---|
+| ![设置](docs/screenshots/settings.png) | ![计划](docs/screenshots/plan.png) |
+
+| Editorial 主题 | Glassmorphism 主题 |
+|---|---|
+| ![Editorial](docs/screenshots/theme-editorial.png) | ![Glass](docs/screenshots/theme-glass.png) |
 
 ## 技术栈
 
@@ -93,6 +125,7 @@ URL 是导航唯一真相——前进/后退/刷新天然保持状态，未知�
 | Pydantic v2 | 请求/响应校验 |
 | httpx | 调用 DeepSeek API |
 | pdfplumber / python-docx | PDF / Word 文本提取 |
+| edge-tts | 真人音色语音合成（含词级时间戳） |
 
 **前端**
 
@@ -101,8 +134,11 @@ URL 是导航唯一真相——前进/后退/刷新天然保持状态，未知�
 | React 18 + TypeScript | UI 框架 |
 | Vite 6 | 开发服务器与构建 |
 | pnpm | 包管理 |
+| React Router v6 | 多路由 + Outlet 嵌套布局（持久侧栏） |
 | ECharts 6 | 知识导图（模块化引入 + 代码分割） |
+| react-pdf (pdf.js) | 单页 PDF 渲染 + 文本层定位（荧光笔） |
 | react-markdown + KaTeX | Markdown 与 LaTeX 公式渲染 |
+| Web Animations API | 8 个动效组件（零动画库依赖） |
 
 **AI**
 
@@ -187,6 +223,28 @@ pnpm dev
 4. 点「测试我」检验掌握程度，错题会自动进错题本
 5. 到「学习计划」生成复习安排并逐项打卡
 
+### 5. 运行验收（可选）
+
+项目自带 12 套 Playwright 端到端验收脚本（真实浏览器 + DOM 断言 + 截图）：
+
+```bash
+cd frontend
+node scripts/verify-ultimate.mjs      # 全场景终极验收
+node scripts/verify-split.mjs         # 伴读分屏 + 荧光笔 + 语音
+node scripts/verify-scope-companion.mjs  # 整节备课跨页连续
+node scripts/verify-page-jump.mjs     # 知识点→页码定位
+node scripts/verify-study-mode.mjs    # 双回答模式
+node scripts/verify-custom-instructions.mjs  # 自定义指令
+node scripts/verify-fitpage.mjs       # 双视口 PDF 自适应
+node scripts/verify-motion.mjs        # 8 个动效组件
+node scripts/verify-router.mjs        # 路由刷新/后退
+node scripts/verify-chat-surface.mjs  # 首页/对话/讲解三屏
+node scripts/verify-no-divider.mjs    # 底部输入区无横线
+node scripts/verify-final.mjs         # 布局与核心链路
+```
+
+截图输出到 `frontend/debug-shots/`（已加入 `.gitignore`）。
+
 ## 项目结构
 
 ```
@@ -205,7 +263,13 @@ AI_Study_Studio/
 │   │   ├── quiz.py            # 出题、判分、错题记录
 │   │   ├── plan.py            # 学习计划生成与打卡
 │   │   ├── obsidian.py        # Obsidian 文件库生成与回写
+│   │   ├── companion.py       # 伴读脚本 / 整节备课 prompt
+│   │   ├── page_map.py        # 知识点 → 教材页码映射（四层兜底）
+│   │   ├── global_chat.py     # 全局问答（含回答模式分流）
+│   │   ├── typed_quiz.py      # 打字答题出题与判分
+│   │   ├── flashcards.py      # 记忆闪卡生成
 │   │   └── routers/           # 各功能域的路由
+│   ├── backfill_pages.py      # 一次性回填知识树页码（--id/--dry-run/--force）
 │   ├── requirements.txt
 │   └── .env.example           # 密钥配置模板
 ├── frontend/
@@ -239,6 +303,10 @@ awesome-design-md（Notion DESIGN.md 作为规范锚点）。规则文档在 `do
 
 **动效哲学**：一次只做一件事；transform/opacity 优先；UI ≤300ms；
 高频操作（翻页）零动画；所有动效带 prefers-reduced-motion 降级。
+
+**按知识点备课而非按页**。伴读不再是「翻一页生成一页」，而是以知识点的
+`page_start..page_end` 为单位一次性生成整节备课稿：每段自带页码，播放时自动翻页跟随，
+语音连续不中断。这解决了「讲解被页码切断、每页都要重新等 AI」的核心体验问题。
 
 **后端无状态**。讲解的多轮对话不存服务端会话，每次请求由前端携带完整历史，
 后端据此重建上下文。这样后端可以随时水平扩展，也便于以后接移动端复用同一套接口。

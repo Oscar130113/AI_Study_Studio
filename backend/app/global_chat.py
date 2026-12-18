@@ -15,7 +15,7 @@ from sqlalchemy import func, select
 from . import models
 from .database import SessionLocal
 from .deepseek_client import DeepSeekError, chat
-from .settings import deepseek_params, load_settings, persona_snippet
+from .settings import deepseek_params, load_settings, persona_snippet, custom_instructions_snippet
 
 logger = logging.getLogger(__name__)
 
@@ -84,6 +84,7 @@ def global_chat(history: list[dict[str, str]], new_message: str, study_mode: str
         + mode_snippet
         + "\n\n" + persona_snippet(cfg)
         + "\n\n学生教材大纲：\n" + outline
+        + (("\n\n" + custom_instructions_snippet(cfg)) if custom_instructions_snippet(cfg) else "")
     )
     messages: list[dict[str, str]] = list(history)
     messages.append({"role": "user", "content": new_message})

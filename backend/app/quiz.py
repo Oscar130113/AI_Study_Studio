@@ -32,7 +32,7 @@ from .schemas import (
 )
 from .tutor import _context_block, load_tree
 from .json_utils import safe_loads
-from .settings import deepseek_params, load_settings
+from .settings import custom_instructions_snippet, deepseek_params, load_settings
 
 logger = logging.getLogger(__name__)
 
@@ -146,7 +146,9 @@ def generate_quiz(material_id: int, node_title: str) -> tuple[int, list[QuizQues
         params = deepseek_params()
         raw = chat_json(
             prompt,
-            system=_QUIZ_SYSTEM,
+            system=_QUIZ_SYSTEM + (
+                ("\n\n" + custom_instructions_snippet()) if custom_instructions_snippet() else ""
+            ),
             model=params["model"],
             temperature=params["temperature"],
             max_tokens=params["max_tokens"],

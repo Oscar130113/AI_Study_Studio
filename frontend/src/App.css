@@ -4166,3 +4166,43 @@ h1, h2, h3, .doc-title, .overview-sub, .welcome-greeting {
   cursor: pointer;
 }
 .mode-notice-close:hover { opacity: 1; }
+
+/* ── 自定义指令区块（纵向堆叠行 + 多行文本框 + 计数/操作）── */
+.settings-line-stack {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--spacing-8);
+}
+.settings-textarea {
+  width: 100%;
+  min-height: 96px;
+  padding: var(--spacing-8) var(--spacing-12);
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-buttons);
+  background: var(--surface-white-page);
+  color: var(--color-ink);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.6;
+  resize: vertical;
+}
+.settings-textarea:focus {
+  outline: none;
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 3px var(--theme-accent-soft);
+}
+.settings-textarea-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-8);
+}
+.settings-counter {
+  font-size: 12px;
+  color: var(--color-ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+.settings-textarea-actions {
+  display: flex;
+  gap: var(--spacing-8);
+}

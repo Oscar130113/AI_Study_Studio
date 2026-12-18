@@ -23,7 +23,13 @@ from sqlalchemy.orm import Session
 from . import models
 from .database import SessionLocal
 from .deepseek_client import DeepSeekError, chat
-from .settings import deepseek_params, load_settings, persona_snippet, study_mode_snippet
+from .settings import (
+    custom_instructions_snippet,
+    deepseek_params,
+    load_settings,
+    persona_snippet,
+    study_mode_snippet,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -199,7 +205,12 @@ def tutor_explain(material_id: int, node_title: str, new_message: str, history: 
         # 模式优先级：请求参数 > 用户设置默认（前端切换即时生效）
         mode = study_mode or cfg.get("study_mode", "self")
         base_prompt = _SELF_STUDY_SYSTEM if mode == "self" else _TEACHER_SYSTEM
-        system = base_prompt + "\n\n" + persona_snippet(cfg) + "\n\n" + study_mode_snippet({"study_mode": mode})
+        system = (
+            base_prompt
+            + "\n\n" + persona_snippet(cfg)
+            + "\n\n" + study_mode_snippet({"study_mode": mode})
+            + (("\n\n" + custom_instructions_snippet(cfg)) if custom_instructions_snippet(cfg) else "")
+        )
         params = deepseek_params(cfg)
         answer = chat(
             messages,

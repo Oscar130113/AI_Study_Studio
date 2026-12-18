@@ -15,7 +15,7 @@ import logging
 from typing import Any
 
 from .deepseek_client import DeepSeekError, chat_json
-from .settings import deepseek_params, load_settings, persona_snippet
+from .settings import custom_instructions_snippet, deepseek_params, load_settings, persona_snippet
 
 logger = logging.getLogger(__name__)
 
@@ -64,7 +64,9 @@ def generate_companion_script(
         if study_mode == "tutor"
         else "\n\n当前为【自学模式】：连贯讲解本页重点，段落间衔接自然，不反问、不等待回答。"
     )
-    system = _SYSTEM + mode_extra + "\n\n" + persona_snippet(cfg)
+    system = _SYSTEM + mode_extra + "\n\n" + persona_snippet(cfg) + (
+        ("\n\n" + custom_instructions_snippet(cfg)) if custom_instructions_snippet(cfg) else ""
+    )
     prompt = (
         f"学科提示：{subject_hint or '通用'}\n\n"
         f"【当前页原文】\n{page_text[:4000]}\n\n"

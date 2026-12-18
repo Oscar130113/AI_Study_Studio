@@ -16,6 +16,7 @@ class SettingsUpdate(BaseModel):
 
     nickname: str | None = Field(default=None, max_length=20)
     study_mode: str | None = Field(default=None, pattern="^(self|tutor)$")
+    custom_instructions: str | None = Field(default=None, max_length=500)
     persona: str | None = None
     tts_rate: float | None = None
     subject: str | None = Field(default=None, max_length=50)

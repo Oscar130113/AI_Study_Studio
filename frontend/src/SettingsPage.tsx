@@ -7,6 +7,8 @@ interface Settings {
   persona: string;
   /** 回答模式：self=自学（直接讲透）/ tutor=辅导（苏格拉底式追问） */
   study_mode: string;
+  /** 自定义指令：学习偏好（≤500 字），注入所有 AI 调用的 system */
+  custom_instructions: string;
   tts_rate: number;
   subject: string;
   model: string;
@@ -28,10 +30,15 @@ interface Options {
   ui_themes: Record<string, string>;
 }
 
+/** 示例指令（点击填入，用户可再改）。 */
+const EXAMPLE_INSTRUCTION =
+  "我是初二学生，请多用生活例子讲解，公式推导步骤写详细，不要用英文术语。";
+
 const EMPTY: Settings = {
   nickname: "同学",
   persona: "温柔鼓励型",
   study_mode: "self",
+  custom_instructions: "",
   tts_rate: 1,
   subject: "",
   model: "deepseek-chat",
@@ -212,6 +219,44 @@ export default function SettingsPage() {
                 value={settings.study_mode || "self"}
                 onChange={(v) => patch("study_mode", v)}
               />
+            </div>
+            <div className="settings-line settings-line-stack">
+              <div className="settings-line-text">
+                <span className="settings-label">自定义指令</span>
+                <span className="settings-hint">
+                  告诉 AI 你的学习偏好，如：我是初二学生，请多用生活例子，公式步骤写详细，不要用英文术语。
+                </span>
+              </div>
+              <textarea
+                className="settings-textarea"
+                rows={4}
+                maxLength={500}
+                value={settings.custom_instructions}
+                onChange={(e) => patch("custom_instructions", e.target.value)}
+                placeholder="写下你的学习偏好，AI 会在讲解、对话、出题时都遵循…"
+              />
+              <div className="settings-textarea-foot">
+                <span className="settings-counter">
+                  {settings.custom_instructions.length} / 500
+                </span>
+                <div className="settings-textarea-actions">
+                  <button
+                    className="btn ghost"
+                    type="button"
+                    onClick={() => patch("custom_instructions", EXAMPLE_INSTRUCTION)}
+                  >
+                    填入示例指令
+                  </button>
+                  <button
+                    className="btn ghost"
+                    type="button"
+                    onClick={() => patch("custom_instructions", "")}
+                    disabled={!settings.custom_instructions}
+                  >
+                    清空
+                  </button>
+                </div>
+              </div>
             </div>
             <div className="settings-line">
               <div className="settings-line-text">

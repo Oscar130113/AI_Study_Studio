@@ -24,7 +24,7 @@ from . import models
 from .database import SessionLocal
 from .deepseek_client import DeepSeekError, chat_json
 from .json_utils import safe_loads
-from .settings import deepseek_params, load_settings, persona_snippet
+from .settings import deepseek_params, load_settings, persona_snippet, custom_instructions_snippet
 from .tutor import _context_block, load_tree
 
 logger = logging.getLogger(__name__)
@@ -90,7 +90,7 @@ def generate_typed_quiz(material_id: int, node_title: str) -> tuple[int, list[di
         )
         raw = chat_json(
             prompt,
-            system=_TYPED_SYSTEM,
+            system=_TYPED_SYSTEM + (("\n\n" + custom_instructions_snippet()) if custom_instructions_snippet() else ""),
             model=params["model"],
             temperature=params["temperature"],
             max_tokens=params["max_tokens"],
@@ -171,7 +171,8 @@ def grade_typed_quiz(
             )
         cfg = load_settings()
         params = deepseek_params(cfg)
-        grade_system = _GRADE_SYSTEM + "\n\n" + persona_snippet(cfg)
+        _ci = custom_instructions_snippet(cfg)
+        grade_system = _GRADE_SYSTEM + "\n\n" + persona_snippet(cfg) + (("\n\n" + _ci) if _ci else "")
         prompt = (
             "请批改下面的文字作答，按格式输出 JSON。\n\n"
             f"{_GRADE_FORMAT}\n\n待批改列表：\n{json.dumps(items, ensure_ascii=False)}"

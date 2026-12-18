@@ -214,7 +214,9 @@ def generate_plan(
         )
         raw = chat_json(
             prompt,
-            system=_PLAN_SYSTEM,
+            system=_PLAN_SYSTEM + (
+                ("\n\n" + custom_instructions_snippet()) if custom_instructions_snippet() else ""
+            ),
             timeout=180.0,
             temperature=0.4,  # 计划要稳定可执行，压低发散
         )

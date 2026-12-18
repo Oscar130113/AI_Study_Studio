@@ -33,6 +33,18 @@
       "ok": true
     },
     {
+      "name": "左面板 6 段 + 字幕在左栏内",
+      "ok": true
+    },
+    {
+      "name": "整句荧光笔 3 条",
+      "ok": true
+    },
+    {
+      "name": "语音 currentTime=10.0",
+      "ok": true
+    },
+    {
       "name": "播放中翻页 → 停伴读+清荧光笔（页 86）",
       "ok": true
     }

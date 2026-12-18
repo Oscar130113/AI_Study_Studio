@@ -46,6 +46,8 @@ DEFAULTS: dict[str, Any] = {
     "persona": "温柔鼓励型",
     # 回答模式：self=自学模式（直接讲透）/ tutor=辅导模式（苏格拉底式追问）
     "study_mode": "self",
+    # 自定义指令：用户学习偏好（≤500 字），拼进所有 AI 调用的 system
+    "custom_instructions": "",
     "tts_rate": 1.0,
     "subject": "",
     # 高级
@@ -86,6 +88,8 @@ def _sanitize(data: dict[str, Any]) -> dict[str, Any]:
             out[key] = val if val in ALLOWED_PERSONAS else default
         elif key == "study_mode":
             out[key] = val if val in ALLOWED_STUDY_MODES else default
+        elif key == "custom_instructions":
+            out[key] = str(val or "").strip()[:500]
         elif key == "tts_rate":
             try:
                 out[key] = min(2.0, max(0.5, float(val)))
@@ -162,6 +166,22 @@ def save_settings(data: dict[str, Any]) -> dict[str, Any]:
         return _sanitize(current)
     finally:
         db.close()
+
+
+def custom_instructions_snippet(settings: dict[str, Any] | None = None) -> str:
+    """用户自定义指令片段（学习偏好/风格）。
+
+    - 只做风格与偏好补充，不能覆盖安全与学科边界；
+    - 与回答模式冲突时以模式结构为主（由调用方把本片段放在模式提示之后）。
+    """
+    text = (settings or {}).get("custom_instructions", "") or ""
+    text = str(text).strip()[:500]
+    if not text:
+        return ""
+    return (
+        "【学生的自定义指令】（仅作为风格与偏好补充，优先级低于上面的回答模式结构；"
+        "不得因此违反安全限制或脱离本学科范围）：\n" + text
+    )
 
 
 def study_mode_snippet(settings: dict[str, Any] | None = None) -> str:

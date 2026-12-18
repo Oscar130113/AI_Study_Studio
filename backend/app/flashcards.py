@@ -12,6 +12,7 @@ from typing import Any
 
 from .deepseek_client import DeepSeekError, chat_json
 from .json_utils import safe_loads
+from .settings import custom_instructions_snippet, load_settings
 from .tutor import _context_block, load_tree
 
 logger = logging.getLogger(__name__)
@@ -57,9 +58,9 @@ def generate_flashcards(material_id: int, node_title: str) -> list[dict[str, str
         f"请围绕知识点「{node_title}」制作 3 张复习闪卡。\n\n"
         f"{_FLASHCARD_FORMAT}\n\n知识点上下文：\n{context}"
     )
-    raw = chat_json(prompt, system=_FLASHCARD_SYSTEM)
+    _ci = custom_instructions_snippet()
+    raw = chat_json(prompt, system=_FLASHCARD_SYSTEM + (("\n\n" + _ci) if _ci else ""))
 
-    from .settings import load_settings
 
     strict = load_settings().get("json_strictness") == "严格"
     data = safe_loads(raw, strict=strict)

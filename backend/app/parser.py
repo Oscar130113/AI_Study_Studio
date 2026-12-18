@@ -639,10 +639,13 @@ def parse_material(material_id: int) -> None:
         # PDF 伴读：为节点标注起始页码（fail-soft，非 PDF 跳过）
         try:
             from .extractors import extract_pdf_pages
-            from .page_map import annotate_page_numbers
+            from .page_map import annotate_page_numbers, assign_page_ranges
 
             pages = extract_pdf_pages(material)
             hits = annotate_page_numbers(tree, pages)
+            ranges = assign_page_ranges(tree, len(pages)) if hits else 0
+            if ranges:
+                logger.info("material %s: %d 个节点推算起止页", material_id, ranges)
             if hits:
                 material.knowledge_tree = json.dumps(tree, ensure_ascii=False)
                 db.commit()

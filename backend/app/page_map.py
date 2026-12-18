@@ -51,13 +51,56 @@ def _title_hints(title: str) -> list[str]:
     return uniq
 
 
+_TOC_MARKERS = ("目录", "目 录", "Contents", "contents")
+
+
+def _looks_like_toc(text: str) -> bool:
+    """判断某页是否是目录页：含"目录"字样，或大量"标题+页码"行 / 引导点。"""
+    if not text:
+        return False
+    head = text[:200]
+    if any(m in head for m in _TOC_MARKERS):
+        return True
+    # 引导点密度（目录常见 "......12"）
+    dots = text.count("…") + text.count("....") + text.count("．.") + text.count("..")
+    if dots >= 3:
+        return True
+    # "第N章 xxx  12" 这种 行尾数字 的高密度
+    import re as _re
+
+    lines = [ln for ln in text.splitlines() if ln.strip()]
+    if len(lines) >= 6:
+        tail_num = sum(1 for ln in lines if _re.search(r"\s\d{1,3}\s*$", ln))
+        if tail_num / len(lines) >= 0.5:
+            return True
+    return False
+
+
+def first_content_page(pages: list[str]) -> int:
+    """返回第一张非目录页的 1-based 页码（找不到目录就返回 1）。"""
+    toc_last = 0
+    for i, txt in enumerate(pages):
+        if _looks_like_toc(txt):
+            toc_last = i + 1
+        elif toc_last and i + 1 > toc_last + 1:
+            # 目录之后连续两页非目录 → 认为目录已结束
+            break
+    return (toc_last + 1) if toc_last else 1
+
+
 def _find_page(title: str, pages: list[str], start: int) -> int | None:
-    """在 pages[start:] 里定位标题；返回 1-based 页码，找不到 None。"""
+    """在 pages[start:] 里定位标题；返回 1-based 页码，找不到 None。
+
+    目录页不参与匹配：目录里的"第十三章 三角形 …… 1"会把章节页码锚到目录页，
+    而真正的正文在目录之后。
+    """
     hints = _title_hints(title)
     if not hints:
         return None
     for hint in hints:
         for i in range(start, len(pages)):
+            if _looks_like_toc(pages[i]):
+                continue  # 跳过目录页
             if hint in _normalize(pages[i]):
                 return i + 1
     return None
@@ -74,6 +117,8 @@ def _find_by_summary(summary: str, pages: list[str], start: int) -> int | None:
         return None
     probe = max(parts, key=len)[:20]
     for i in range(start, len(pages)):
+        if _looks_like_toc(pages[i]):
+            continue
         if probe in _normalize(pages[i]):
             return i + 1
     return None
@@ -137,3 +182,43 @@ def annotate_page_numbers(root: dict[str, Any], pages: list[str], force: bool = 
     if inherited:
         logger.info("页码回退填充 %d 个节点（父章节/邻近节点）", inherited)
     return hit + inherited
+
+
+def assign_page_ranges(root: dict[str, Any], total_pages: int) -> int:
+    """为每个节点推算 page_end（起止页），返回填充数。
+
+    规则：同级节点按顺序排列，节点 page_end = 下一个同级节点 page_start - 1；
+    最后一个同级节点用父节点的 page_end（或全书最后一页）。
+    叶子节点若 page_end 缺失，取其 page_start（不夸大范围）。
+    """
+    if total_pages <= 0:
+        return 0
+    filled = 0
+
+    def walk(node: dict[str, Any], inherited_end: int) -> None:
+        nonlocal filled
+        kids = node.get("children") or []
+        # 先递归确定父节点范围（自上而下传 end）
+        node_end = node.get("page_end") or inherited_end
+        for i, child in enumerate(kids):
+            start = child.get("page")
+            if not start:
+                continue
+            # 下一个同级节点的起始页决定本节点结束页
+            next_start = None
+            for nxt in kids[i + 1:]:
+                if nxt.get("page"):
+                    next_start = int(nxt["page"])
+                    break
+            end = (next_start - 1) if next_start and next_start > start else node_end
+            end = max(int(start), min(int(end), total_pages))
+            # 叶子节点：无下级时范围收窄到 12 页内（父继承来的宽范围会稀释备课质量）
+            if not child.get("children") and end - start > 11:
+                end = start + 11
+            if child.get("page_end") is None:
+                child["page_end"] = end
+                filled += 1
+            walk(child, end)
+
+    walk(root, total_pages)
+    return filled

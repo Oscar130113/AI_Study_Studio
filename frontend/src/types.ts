@@ -27,6 +27,8 @@ export interface KnowledgeNode {
   children?: KnowledgeNode[];
   /** 该节点在 PDF 中的起始页码（1-based，仅 PDF 教材解析后标注）。 */
   page?: number;
+  /** 该知识点覆盖的结束页（由后端推算，用于跨页连续备课） */
+  page_end?: number;
 }
 
 /** 一轮对话（讲解/追问）。 */

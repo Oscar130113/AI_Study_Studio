@@ -112,3 +112,110 @@ def generate_companion_script(
 def _normalize(t: str) -> str:
     """归一化用于命中校验：去全部空白。"""
     return "".join(t.split())
+
+
+# ═══════════ 按知识点范围备课（跨页连续讲解）═══════════
+
+_SCOPE_SYSTEM = (
+    "你是学生的 AI 老师，正在为一整个知识点/小节备课（可能横跨多页教材）。"
+    "输入是该知识点覆盖的全部教材原文（按页标注）。"
+    "你的任务是产出一份连贯的备课稿：像老师从头到尾讲透这个知识点，"
+    "而不是一页一页地念。讲解必须跨页连续，前后自然衔接。"
+    "全程中文，口语化，短句。只输出 JSON，不要输出多余文字。"
+)
+
+_SCOPE_FORMAT = """输出格式（严格遵守）：
+{
+  "segments": [
+    {
+      "page": 16,
+      "narration": "这段的口语讲解（2-4 句，像老师说话）",
+      "keyquotes": ["本段涉及的教材原文关键句或公式，从原文原样摘抄，一字不改"]
+    }
+  ]
+}
+要求：
+1. 按知识点的教学逻辑组织 segments（不是按页码顺序切块）：概念 → 例子 → 方法/步骤 → 易错点 → 小结。
+2. 每段必须标注 page：该段讲解对应的教材页码（取自输入的页码标注，必须是范围内的整数）。
+3. 自学模式：完整讲透整个知识点，段与段之间自然衔接（"接下来""你注意""这里有个坑"），
+   不反问、不等待回答、不出现"这一页"这类逐页指代。
+4. 辅导模式：围绕整个知识点备课，但每段末尾可以抛一个启发问题，最后一段结尾给出总结性思考题。
+5. keyquotes 必须从原文【原样摘抄】（连续文字，6-40 字），一字不改；没有合适原文给空数组。
+6. segments 总共 4-10 段（范围大时可到 12 段），覆盖整个知识点的核心内容。
+7. 公式类原文（如 'a²+b²=c²'）也要原样摘抄；数理化重点讲清公式含义与用法。
+8. 如果原文里有明显错误或占位符（如乱码），忽略它。"""
+
+
+def generate_scope_script(
+    scope_text: str,
+    node_title: str,
+    page_start: int,
+    page_end: int,
+    subject_hint: str,
+    study_mode: str = "self",
+) -> dict[str, Any]:
+    """按知识点页码范围一次性备课，返回 [{page, narration, keyquotes}]。
+
+    scope_text 形如 "[第16页]\n正文…\n\n[第17页]\n正文…"（含页码标注）。
+    keyquotes 校验用整段范围文本（跨页命中即可）。
+    """
+    params = deepseek_params()
+    cfg = load_settings()
+    mode_extra = (
+        "\n\n当前为【辅导模式】：围绕整个知识点备课，每段末尾可抛启发问题，"
+        "最后一段结尾给出总结性思考题；仍要跨页连贯，不要逐页提问。"
+        if study_mode == "tutor"
+        else "\n\n当前为【自学模式】：完整、连贯地讲透整个知识点，"
+        "跨页连续讲解，不反问、不等待回答、不逐页割裂。"
+    )
+    system = (
+        _SCOPE_SYSTEM
+        + mode_extra
+        + "\n\n" + persona_snippet(cfg)
+        + (("\n\n" + custom_instructions_snippet(cfg)) if custom_instructions_snippet(cfg) else "")
+    )
+    prompt = (
+        f"学科提示：{subject_hint or '通用'}\n"
+        f"知识点：{node_title}\n"
+        f"教材页码范围：第 {page_start}–{page_end} 页（共 {page_end - page_start + 1} 页）\n\n"
+        f"【教材原文（按页标注）】\n{scope_text}\n\n"
+        f"请生成这份知识点的完整备课稿。\n\n{_SCOPE_FORMAT}"
+    )
+    raw = chat_json(
+        prompt,
+        system=system,
+        model=params["model"],
+        temperature=0.5,
+        max_tokens=min(params["max_tokens"], 4000),
+        timeout=180.0,
+    )
+    from .json_utils import safe_loads
+
+    data = safe_loads(raw, strict=load_settings().get("json_strictness") == "严格")
+    segments = data.get("segments") if isinstance(data, dict) else None
+    if not isinstance(segments, list) or not segments:
+        raise ValueError("模型未返回 segments")
+
+    scope_norm = _normalize(scope_text)
+    out: list[dict[str, Any]] = []
+    for seg in segments:
+        if not isinstance(seg, dict):
+            continue
+        narration = str(seg.get("narration") or "").strip()
+        if not narration:
+            continue
+        # 页码钳位到范围内（AI 偶尔越界）
+        try:
+            pg = int(seg.get("page") or page_start)
+        except (TypeError, ValueError):
+            pg = page_start
+        pg = max(page_start, min(page_end, pg))
+        keys: list[str] = []
+        for k in seg.get("keyquotes") or []:
+            k_str = str(k).strip()
+            if 4 <= len(k_str) <= 120 and _normalize(k_str) in scope_norm:
+                keys.append(k_str)
+        out.append({"page": pg, "narration": narration, "keyquotes": keys})
+    if not out:
+        raise ValueError("备课稿为空")
+    return {"segments": out}

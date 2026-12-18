@@ -17,7 +17,7 @@ import sys
 from app.database import SessionLocal
 from app.extractors import extract_pdf_pages
 from app.models import Material
-from app.page_map import annotate_page_numbers
+from app.page_map import annotate_page_numbers, assign_page_ranges
 
 
 def backfill(material_id: int | None = None, dry_run: bool = False, force: bool = False) -> None:
@@ -40,6 +40,12 @@ def backfill(material_id: int | None = None, dry_run: bool = False, force: bool 
                 print(f"  [{m.id}] 读取 PDF 失败：{exc}")
                 continue
             hits = annotate_page_numbers(tree, pages, force=force)
+            if force:
+                # --force 时重算起止页（覆盖旧 page_end）
+                _clear_ranges(tree)
+            ranges = assign_page_ranges(tree, len(pages))
+            if ranges:
+                print(f"      推算 {ranges} 个节点起止页")
             after = _count_pages(tree)
 
             print(f"[{m.id}] {m.original_name[:28]}: {before} → {after} 个节点有页码（本次处理 {hits}）")
@@ -49,6 +55,15 @@ def backfill(material_id: int | None = None, dry_run: bool = False, force: bool 
                 print(f"      已写库")
     finally:
         db.close()
+
+
+def _clear_ranges(tree: dict) -> None:
+    """清空所有 page_end（--force 重算前）。"""
+    def walk(node: dict) -> None:
+        node.pop("page_end", None)
+        for ch in node.get("children") or []:
+            walk(ch)
+    walk(tree)
 
 
 def _count_pages(tree: dict) -> int:

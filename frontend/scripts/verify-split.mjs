@@ -90,11 +90,12 @@ async function main() {
   check(`语音播放 ${playing.audio.toFixed(1)}s`, playing.audio > 0.1);
   await page.screenshot({ path: "debug-shots/final-split-playing.png" });
 
-  // 5. 翻页联动不受影响
+  // 5. 翻页联动不受影响（起始页由页码范围决定，断言"前进一页 + 伴读停止"）
+  const beforeKey = await page.evaluate(() => Number(document.querySelector(".pdf-page-ind input")?.value));
   await page.keyboard.press("ArrowRight");
   await page.waitForTimeout(900);
-  check("键盘翻页 → 页码 2（伴读停止+联动）",
-    (await page.evaluate(() => document.querySelector(".pdf-page-ind input")?.value)) === "2");
+  const afterKey = await page.evaluate(() => Number(document.querySelector(".pdf-page-ind input")?.value));
+  check(`键盘翻页 → ${beforeKey}→${afterKey}（伴读停止+联动）`, afterKey === beforeKey + 1);
 
   const pass = results.every((r) => r.ok);
   writeFileSync("debug-shots/split-report.json", JSON.stringify(results, null, 2));

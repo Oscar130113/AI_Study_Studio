@@ -5,7 +5,7 @@ import { useStudyMode } from "./useStudyMode";
 import "react-pdf/dist/Page/AnnotationLayer.css";
 import "react-pdf/dist/Page/TextLayer.css";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
-import { companion, type CompanionSegment, type TtsBoundary } from "./api";
+import { companion, companionScope, type CompanionSegment, type TtsBoundary } from "./api";
 import type { KnowledgeNode } from "./types";
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
@@ -120,6 +120,10 @@ export default function PdfReader({
   /** 伴读脚本（AI 讲解分段）与当前段索引 */
   const segsRef = useRef<CompanionSegment[]>([]);
   const segIdxRef = useRef(0);
+  /** 范围备课模式标记（true=整节备课稿，false=旧的逐页模式） */
+  const scopeRef = useRef(false);
+  /** 当前备课覆盖的页码范围（用于头部展示） */
+  const [scopeRange, setScopeRange] = useState<{ start: number; end: number; title: string } | null>(null);
   /** 左侧讲解面板：段列表数据（narration + keyquotes） */
   const [panelSegs, setPanelSegs] = useState<{ narration: string; keyquotes: string[] }[]>([]);
   /** 整句荧光笔：命中行矩形 + 扫过进度（0→1，随段时长平滑展开） */
@@ -285,15 +289,28 @@ export default function PdfReader({
         };
         quoteProgressRafRef.current = requestAnimationFrame(tick);
       };
-      // 先摆好 0 进度矩形（等 locateQuote 完成），再起动画
+      // 先摆好 0 进度矩形（等 locateQuote 完成），再起动画。
+      // 跨页跳转后 textLayer 可能还没渲染 → 最多重试 8 次（250ms 间隔）。
+      let attempt = 0;
       const place = () => {
         const found: { page: number; rects: DOMRect[]; progress: number }[] = [];
         for (const q of quotes) {
           const rects = locateQuote(pageNum, q);
           if (rects) found.push({ page: pageNum, rects, progress: 0 });
         }
-        setQuoteHighlights(found);
-        if (found.length) requestAnimationFrame(animate);
+        if (found.length) {
+          setQuoteHighlights(found);
+          requestAnimationFrame(animate);
+          return;
+        }
+        // 本页没有命中：可能是 textLayer 未就绪 → 重试
+        if (quotes.length > 0 && attempt < 8) {
+          attempt += 1;
+          quoteProgressRafRef.current = null;
+          nextTimer.current = setTimeout(place, 250);
+        } else {
+          setQuoteHighlights(found);
+        }
       };
       place();
     },
@@ -327,8 +344,14 @@ export default function PdfReader({
       }
       segIdxRef.current = idx;
       const seg = segs[idx];
+      // 范围备课：每段自带页码 → 播到该段时自动翻到对应页（视觉跟随，语音不中断）
+      const targetPage = seg.page ?? pageNum;
+      if (targetPage !== currentPageRef.current) {
+        goToPageRef.current?.(targetPage);
+        // 等页面渲染后再画荧光笔（drawKeyquotes 内部有重试）
+      }
       setNarrating(seg.narration);
-      drawKeyquotes(pageNum, seg.keyquotes ?? [], seg.duration ?? (seg.boundaries?.length ? seg.boundaries[seg.boundaries.length - 1].offset_ms + seg.boundaries[seg.boundaries.length - 1].duration_ms : 0));
+      drawKeyquotes(targetPage, seg.keyquotes ?? [], seg.duration ?? (seg.boundaries?.length ? seg.boundaries[seg.boundaries.length - 1].offset_ms + seg.boundaries[seg.boundaries.length - 1].duration_ms : 0));
       setCaption(seg.narration);
 
       if (!seg.audio_base64) {
@@ -351,27 +374,14 @@ export default function PdfReader({
         clearHighlight();
         const next = idx + 1 < segs.length;
         if (next) {
-          nextTimer.current = setTimeout(() => void playSegment(pageNum, idx + 1), 250);
+          // 范围备课：段落连续播报，不因翻页中断；下一段自带页码时自动翻页
+          nextTimer.current = setTimeout(() => void playSegment(targetPage, idx + 1), 250);
           return;
         }
-        if (!autoAdvanceRef.current) {
-          setSpeechState("idle");
-          setQuoteHighlights([]);
-          setCaption("本页伴读完毕");
-          return;
-        }
-        const nextPage = pageNum + 1;
-        if (numPagesRef.current && nextPage > numPagesRef.current) {
-          setSpeechState("idle");
-          setQuoteHighlights([]);
-          setCaption("伴读已到最后一页");
-          return;
-        }
-        // 自动翻页：伴读模式下直接重取下一页脚本（无需等文本层——companion 自带文本）
-        pendingNextPageRef.current = nextPage;
-        goToPageRef.current?.(nextPage);
-        setCaption(`第 ${nextPage} 页 · 生成讲解中…`);
-        void startCompanionAt(nextPage);
+        // 备课稿播完 → 结束（不再逐页重新生成）
+        setSpeechState("idle");
+        setQuoteHighlights([]);
+        setCaption(scopeRef.current ? "本节伴读完毕" : "本页伴读完毕");
       };
       audio.onerror = () => {
         setSpeechState("idle");
@@ -391,32 +401,66 @@ export default function PdfReader({
     [clearHighlight, drawKeyquotes, runCaptionLoop],
   );
 
-  /** 教材伴读：从当前页开始（调后端生成讲解脚本 → 段级播放）。 */
+  /**
+   * 教材伴读：以【知识点为单位】一次性备课（跨页连续讲解）。
+   *
+   * 1. 优先按节点范围 page_start..page_end 请求 /companion/scope，得到整份备课稿；
+   * 2. 每段自带 page，播到该段时自动翻页 + 圈画（语音连续，不逐页中断）；
+   * 3. 范围缺失时后端按知识树/邻近节点兜底，绝不退回逐页模式；
+   * 4. 接口失败才降级到旧的单页模式（保证可用）。
+   */
   const startCompanionAt = useCallback(
     async (page: number) => {
       setSpeechState("playing");
       setTtsLoading(true);
-      setCaption(`第 ${page} 页 · AI 老师备课中…`);
-      let reply;
+      const nodeTitle = (node.title || "").trim();
+      const rangeHint = node.page
+        ? `第 ${node.page}${node.page_end && node.page_end > node.page ? `–${node.page_end}` : ""} 页`
+        : `第 ${page} 页起`;
+      setCaption(`${nodeTitle || "本节"} · AI 正在备课（${rangeHint}…）`);
+
+      let reply: { segments: CompanionSegment[]; page_start?: number; page_end?: number } | null = null;
       try {
-        reply = await companion(materialId, page, studyMode);
+        const scoped = await companionScope(
+          materialId,
+          nodeTitle || `第 ${page} 页内容`,
+          studyMode,
+          node.page,
+          node.page_end,
+        );
+        reply = scoped;
+        scopeRef.current = true;
+        setScopeRange({ start: scoped.page_start, end: scoped.page_end, title: nodeTitle });
       } catch (e) {
-        setTtsLoading(false);
-        setSpeechState("idle");
-        clearHighlight();
-        setQuoteHighlights([]);
-        setCaption(e instanceof Error ? e.message : "伴读生成失败");
-        return;
+        // 降级：旧的单页备课（仍保证可用）
+        try {
+          const single = await companion(materialId, page, studyMode);
+          reply = { segments: single.segments };
+          scopeRef.current = false;
+          setScopeRange(null);
+        } catch {
+          setTtsLoading(false);
+          setSpeechState("idle");
+          clearHighlight();
+          setQuoteHighlights([]);
+          setCaption(e instanceof Error ? e.message : "伴读生成失败");
+          return;
+        }
       }
       setTtsLoading(false);
       if (speechStateRef.current !== "playing") return; // 等待期间被停止
+      if (!reply || reply.segments.length === 0) {
+        setSpeechState("idle");
+        setCaption("没有可讲解的内容");
+        return;
+      }
       segsRef.current = reply.segments;
       segIdxRef.current = 0;
       speechPageRef.current = page;
       setPanelSegs(reply.segments.map((sg) => ({ narration: sg.narration, keyquotes: sg.keyquotes ?? [] })));
-      void playSegment(page, 0);
+      void playSegment(reply.segments[0]?.page ?? page, 0);
     },
-    [materialId, playSegment, clearHighlight],
+    [materialId, playSegment, clearHighlight, node.title, node.page, node.page_end, studyMode],
   );
 
   const pauseOrResume = useCallback(() => {
@@ -446,6 +490,8 @@ export default function PdfReader({
     setSpeechState("idle");
     clearHighlight();
     setCaption("");
+    scopeRef.current = false;
+    setScopeRange(null);
   }, [clearHighlight]);
 
   /** 语速变更：audio 支持 playbackRate 热更（正在播的直接生效）。 */
@@ -596,7 +642,15 @@ export default function PdfReader({
       {/* 左：讲解/对话面板 */}
       <aside className={`pdf-side glow-wrap ${speechState === "playing" ? "playing" : ""}`}>
         <div className="pdf-side-head">
-          <span className="pdf-side-title">AI 老师讲解</span>
+          <span className="pdf-side-title">
+            AI 老师讲解
+            {scopeRange && (
+              <span className="pdf-side-scope" title="本节备课覆盖的教材页码">
+                整节 · 第 {scopeRange.start}
+                {scopeRange.end > scopeRange.start ? `–${scopeRange.end}` : ""} 页
+              </span>
+            )}
+          </span>
           {ttsLoading && <span className="pdf-side-status">备课中…</span>}
           {!ttsLoading && speechState === "playing" && <span className="pdf-side-status live">讲解中 · 第 {segIdxRef.current + 1}/{panelSegs.length} 段</span>}
           {!ttsLoading && speechState !== "playing" && panelSegs.length > 0 && <span className="pdf-side-status">已暂停</span>}

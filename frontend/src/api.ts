@@ -188,6 +188,8 @@ export function ttsSync(text: string, voice?: string): Promise<TtsSyncReply> {
 // ---- 教材伴读（AI 老师边讲边圈画）----
 
 export interface CompanionSegment {
+  /** 该段讲解对应的教材页码（范围备课时由后端给出） */
+  page?: number;
   narration: string;
   keyquotes: string[];
   audio_base64?: string;
@@ -201,6 +203,40 @@ export interface CompanionReply {
   subject_hint: string;
   segments: CompanionSegment[];
   total_pages: number;
+}
+
+/** 按知识点范围备课的响应（跨页连续讲解）。 */
+export interface CompanionScopeReply {
+  node_title: string;
+  page_start: number;
+  page_end: number;
+  total_pages: number;
+  voice: string;
+  subject_hint: string;
+  segments: CompanionSegment[];
+}
+
+/**
+ * 按知识点页码范围一次性备课（推荐）：跨页连续讲解，不再逐页生成。
+ * page_start/page_end 省略时后端从知识树按 nodeTitle 查。
+ */
+export function companionScope(
+  materialId: number,
+  nodeTitle: string,
+  studyMode: StudyMode = "self",
+  pageStart?: number,
+  pageEnd?: number,
+): Promise<CompanionScopeReply> {
+  return request(`${BASE}/materials/${materialId}/companion/scope`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      node_title: nodeTitle,
+      study_mode: studyMode,
+      ...(pageStart ? { page_start: pageStart } : {}),
+      ...(pageEnd ? { page_end: pageEnd } : {}),
+    }),
+  }).then((r) => handle<CompanionScopeReply>(r));
 }
 
 export function companion(materialId: number, page: number, studyMode: StudyMode = "self"): Promise<CompanionReply> {

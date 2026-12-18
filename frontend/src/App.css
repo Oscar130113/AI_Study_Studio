@@ -4084,12 +4084,15 @@ h1, h2, h3, .doc-title, .overview-sub, .welcome-greeting {
   cursor: pointer;
   transition: background 120ms cubic-bezier(0.45, 0, 0.1, 1);
 }
-.composer-chip:hover:not(:disabled) {
+.composer-chip:hover {
   background: var(--color-hover-grey);
   opacity: 1;
 }
 .composer-chip:disabled {
   opacity: 0.4;
+  color: var(--color-ink-muted);
+  background: var(--color-hover-grey);
+  border-color: transparent;
   cursor: not-allowed;
 }
 @media (prefers-reduced-motion: reduce) {
@@ -4121,3 +4124,45 @@ h1, h2, h3, .doc-title, .overview-sub, .welcome-greeting {
   white-space: nowrap;
 }
 .sidebar.collapsed .sidebar-recent { display: none; }
+
+/* ── 回答模式切换（自学/辅导）── */
+.welcome-mode-row {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-12);
+  margin-bottom: var(--spacing-20);
+}
+.welcome-mode-hint {
+  font-size: 12px;
+  color: var(--color-ink);
+  opacity: 0.5;
+}
+.doc-title-row {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-16);
+  flex-wrap: wrap;
+}
+.mode-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-8);
+  margin: var(--spacing-12) 0;
+  padding: var(--spacing-8) var(--spacing-12);
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-buttons);
+  background: var(--color-hover-grey);
+  font-size: 13px;
+  color: var(--color-ink);
+}
+.mode-notice-close {
+  border: none;
+  background: transparent;
+  font-size: 16px;
+  line-height: 1;
+  color: var(--color-ink);
+  opacity: 0.5;
+  cursor: pointer;
+}
+.mode-notice-close:hover { opacity: 1; }

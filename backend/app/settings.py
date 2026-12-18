@@ -44,6 +44,8 @@ DEFAULTS: dict[str, Any] = {
     # 简易
     "nickname": "同学",
     "persona": "温柔鼓励型",
+    # 回答模式：self=自学模式（直接讲透）/ tutor=辅导模式（苏格拉底式追问）
+    "study_mode": "self",
     "tts_rate": 1.0,
     "subject": "",
     # 高级
@@ -58,6 +60,7 @@ DEFAULTS: dict[str, Any] = {
 
 ALLOWED_MODELS = {"deepseek-chat": "DeepSeek-V3（通用，默认）", "deepseek-reasoner": "DeepSeek-R1（深度思考/数学推导）"}
 ALLOWED_PERSONAS = set(PERSONA_PROMPTS)
+ALLOWED_STUDY_MODES = {"self", "tutor"}
 ALLOWED_TTS_ENGINES = {"edge-tts", "qwen-tts-local"}
 # 老师音色（edge-tts 神经语音）：温柔女声/阳光男声/活泼女声/沉稳男声
 TTS_VOICES: dict[str, str] = {
@@ -81,6 +84,8 @@ def _sanitize(data: dict[str, Any]) -> dict[str, Any]:
             out[key] = str(val or "").strip()[:20] or default
         elif key == "persona":
             out[key] = val if val in ALLOWED_PERSONAS else default
+        elif key == "study_mode":
+            out[key] = val if val in ALLOWED_STUDY_MODES else default
         elif key == "tts_rate":
             try:
                 out[key] = min(2.0, max(0.5, float(val)))
@@ -157,6 +162,14 @@ def save_settings(data: dict[str, Any]) -> dict[str, Any]:
         return _sanitize(current)
     finally:
         db.close()
+
+
+def study_mode_snippet(settings: dict[str, Any] | None = None) -> str:
+    """回答模式提示片段：告知模型当前处于自学/辅导模式。"""
+    mode = (settings or {}).get("study_mode", "self")
+    if mode == "tutor":
+        return "当前处于【辅导模式】：苏格拉底式启发，每次一小步，以启发性问题结尾。"
+    return "当前处于【自学模式】：直接、完整、清晰地讲透知识点，不反问卡流程，结尾给自测建议。"
 
 
 def persona_snippet(settings: dict[str, Any] | None = None) -> str:

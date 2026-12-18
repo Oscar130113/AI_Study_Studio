@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { globalChat } from "./api";
 import MarkdownContent from "./MarkdownContent";
+import { ModeSwitch } from "./ModeSwitch";
+import { useStudyMode } from "./useStudyMode";
 
 /** 教材展示名：优先 display_name，回落文件名。 */
 export function dispName(m: { display_name?: string; original_name: string }): string {
@@ -57,6 +59,7 @@ export function WelcomeHome({
   const [messages, setMessages] = useState<GlobalMsg[]>(loadHistory);
   const [asking, setAsking] = useState(false);
   const [hint, setHint] = useState<string | null>(null);
+  const { mode, change: changeMode } = useStudyMode();
   const fileRef = useRef<HTMLInputElement>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -92,6 +95,7 @@ export function WelcomeHome({
       const reply = await globalChat(
         q,
         next.slice(-16).map((m) => ({ role: m.role, content: m.content })),
+        mode,
       );
       setMessages((prev) => [...prev, { role: "assistant", content: reply.answer, at: Date.now() }]);
     } catch (e) {
@@ -100,6 +104,29 @@ export function WelcomeHome({
       setAsking(false);
     }
   }
+
+  // 切换回答模式：清空流并按新模式重问最后一个问题（模式不混用）
+  const onModeChange = (next: "self" | "tutor") => {
+    void changeMode(next);
+    const lastUser = [...messages].reverse().find((m) => m.role === "user");
+    if (!lastUser || asking) return;
+    setMessages([]);
+    setHint(next === "self" ? "已切换到自学模式，重新回答中…" : "已切换到辅导模式，重新回答中…");
+    setAsking(true);
+    void (async () => {
+      try {
+        const reply = await globalChat(lastUser.content, [{ role: "user", content: lastUser.content }], next);
+        setMessages([
+          lastUser,
+          { role: "assistant", content: reply.answer, at: Date.now() },
+        ]);
+      } catch (e) {
+        setHint(e instanceof Error ? e.message : String(e));
+      } finally {
+        setAsking(false);
+      }
+    })();
+  };
 
   const inChat = messages.length > 0 || asking || forceChat;
   const hour = new Date().getHours();
@@ -124,6 +151,12 @@ export function WelcomeHome({
             <p className="welcome-sub">
               任何学科问题都可以直接问 {hasMaterials ? "，也可以传一本新教材" : ""}
             </p>
+            <div className="welcome-mode-row">
+              <ModeSwitch onChanged={onModeChange} />
+              <span className="welcome-mode-hint">
+                {mode === "self" ? "自学：直接讲透，不反问" : "辅导：一步步引导你思考"}
+              </span>
+            </div>
             <div className="welcome-quick">
               {suggestions.map((sg) => (
                 <button

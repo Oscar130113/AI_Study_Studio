@@ -65,6 +65,9 @@ async function request(url: string, init?: RequestInit): Promise<Response> {
   }
 }
 
+/** 回答模式：self=自学模式（直接讲透）/ tutor=辅导模式（苏格拉底式追问）。 */
+export type StudyMode = "self" | "tutor";
+
 export function listMaterials(): Promise<Material[]> {
   return request(`${BASE}/materials`).then((r) => handle<Material[]>(r));
 }
@@ -104,11 +107,12 @@ export function tutorExplain(
   nodeTitle: string,
   newMessage: string,
   history: ChatTurn[],
+  studyMode: StudyMode = "self",
 ): Promise<TutorReply> {
   return request(`${BASE}/materials/${materialId}/tutor`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ node_title: nodeTitle, new_message: newMessage, history }),
+    body: JSON.stringify({ node_title: nodeTitle, new_message: newMessage, history, study_mode: studyMode }),
   }).then((r) => handle<TutorReply>(r));
 }
 
@@ -199,11 +203,11 @@ export interface CompanionReply {
   total_pages: number;
 }
 
-export function companion(materialId: number, page: number): Promise<CompanionReply> {
+export function companion(materialId: number, page: number, studyMode: StudyMode = "self"): Promise<CompanionReply> {
   return request(`${BASE}/materials/${materialId}/companion`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ page }),
+    body: JSON.stringify({ page, study_mode: studyMode }),
   }).then((r) => handle<CompanionReply>(r));
 }
 
@@ -212,11 +216,12 @@ export function companion(materialId: number, page: number): Promise<CompanionRe
 export function globalChat(
   newMessage: string,
   history: { role: "user" | "assistant"; content: string }[],
+  studyMode: StudyMode = "self",
 ): Promise<{ answer: string }> {
   return request(`${BASE}/chat/global`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ new_message: newMessage, history }),
+    body: JSON.stringify({ new_message: newMessage, history, study_mode: studyMode }),
   }).then((r) => handle<{ answer: string }>(r));
 }
 

@@ -14,6 +14,7 @@ class GlobalChatTurn(BaseModel):
 
 
 class GlobalChatRequest(BaseModel):
+    study_mode: str = Field(default="self", pattern="^(self|tutor)$")
     new_message: str = Field(min_length=1, max_length=4000)
     history: list[GlobalChatTurn] = Field(default_factory=list, max_length=40)
 
@@ -24,6 +25,7 @@ def chat_global(req: GlobalChatRequest) -> dict:
         answer = global_chat(
             [{"role": t.role, "content": t.content} for t in req.history],
             req.new_message,
+            study_mode=req.study_mode,
         )
     except DeepSeekError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc

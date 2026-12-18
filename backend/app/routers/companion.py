@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from ..companion import generate_companion_script
 from ..database import get_db
+from ..deepseek_client import DeepSeekError
 from ..extractors import ExtractionError, extract_pdf_pages
 from ..models import Material
 from ..settings import load_settings
@@ -26,6 +27,7 @@ router = APIRouter(prefix="/api", tags=["companion"])
 
 
 class CompanionRequest(BaseModel):
+    study_mode: str = Field(default="self", pattern="^(self|tutor)$")
     page: int = Field(ge=1, le=2000)
 
 
@@ -63,7 +65,7 @@ async def companion(material_id: int, req: CompanionRequest, db: Session = Depen
     )
 
     try:
-        script = generate_companion_script(page_text, context_text, subject_hint)
+        script = generate_companion_script(page_text, context_text, subject_hint, study_mode=req.study_mode)
     except (DeepSeekError, ValueError) as exc:
         raise HTTPException(status_code=502, detail=f"伴读脚本生成失败：{exc}") from exc
 

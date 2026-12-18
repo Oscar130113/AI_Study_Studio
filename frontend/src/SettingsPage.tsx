@@ -5,6 +5,8 @@ import { FluidPill, PressButton } from "./motion/components";
 interface Settings {
   nickname: string;
   persona: string;
+  /** 回答模式：self=自学（直接讲透）/ tutor=辅导（苏格拉底式追问） */
+  study_mode: string;
   tts_rate: number;
   subject: string;
   model: string;
@@ -29,6 +31,7 @@ interface Options {
 const EMPTY: Settings = {
   nickname: "同学",
   persona: "温柔鼓励型",
+  study_mode: "self",
   tts_rate: 1,
   subject: "",
   model: "deepseek-chat",
@@ -69,6 +72,14 @@ export default function SettingsPage() {
   function patch<K extends keyof Settings>(key: K, value: Settings[K]) {
     setSettings((prev) => ({ ...prev, [key]: value }));
     setSaved(false);
+    // 回答模式即时写 localStorage：讲解页/首页的 useStudyMode 跨组件读取
+    if (key === "study_mode" && typeof value === "string") {
+      try {
+        localStorage.setItem("study_mode", value);
+      } catch {
+        /* 存储满忽略 */
+      }
+    }
   }
 
   async function save() {
@@ -186,6 +197,20 @@ export default function SettingsPage() {
                 maxLength={20}
                 onChange={(e) => patch("nickname", e.target.value)}
                 placeholder="同学"
+              />
+            </div>
+            <div className="settings-line">
+              <div className="settings-line-text">
+                <span className="settings-label">回答模式</span>
+                <span className="settings-hint">自学＝直接讲透；辅导＝苏格拉底式反问引导</span>
+              </div>
+              <FluidPill
+                options={[
+                  { value: "self", label: "自学模式" },
+                  { value: "tutor", label: "辅导模式" },
+                ]}
+                value={settings.study_mode || "self"}
+                onChange={(v) => patch("study_mode", v)}
               />
             </div>
             <div className="settings-line">

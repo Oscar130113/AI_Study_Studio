@@ -27,6 +27,18 @@ _GLOBAL_SYSTEM = (
     "回答不超过 150 字，短句，关键词加粗，结尾给一个引导性的下一步建议。"
     "全程中文。"
 )
+# 回答模式片段（自学/辅导）——拼进 system
+_SELF_SYSTEM_SNIPPET = (
+    "\n\n当前为【自学模式】：直接、完整、清晰地回答，不反问卡流程；"
+    "结构：结论先行 → 直观例子 → 步骤（≤5 条）→ 易错点/口诀，结尾给自测建议。"
+)
+
+_TUTOR_SYSTEM_SNIPPET = (
+    "\n\n当前为【辅导模式】：每次只讲一小步（≤150 字），结尾必须提一个启发性问题。"
+)
+
+
+
 
 
 def _outline(db) -> str:
@@ -56,7 +68,7 @@ def _outline(db) -> str:
     return "\n".join(lines)
 
 
-def global_chat(history: list[dict[str, str]], new_message: str) -> str:
+def global_chat(history: list[dict[str, str]], new_message: str, study_mode: str = "self") -> str:
     """一次全局问答，返回回答文本。"""
     db = SessionLocal()
     try:
@@ -66,8 +78,10 @@ def global_chat(history: list[dict[str, str]], new_message: str) -> str:
 
     cfg = load_settings()
     params = deepseek_params(cfg)
+    mode_snippet = _TUTOR_SYSTEM_SNIPPET if study_mode == "tutor" else _SELF_SYSTEM_SNIPPET
     system = (
         _GLOBAL_SYSTEM
+        + mode_snippet
         + "\n\n" + persona_snippet(cfg)
         + "\n\n学生教材大纲：\n" + outline
     )

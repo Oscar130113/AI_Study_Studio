@@ -23,9 +23,31 @@ from sqlalchemy.orm import Session
 from . import models
 from .database import SessionLocal
 from .deepseek_client import DeepSeekError, chat
-from .settings import deepseek_params, load_settings, persona_snippet
+from .settings import deepseek_params, load_settings, persona_snippet, study_mode_snippet
 
 logger = logging.getLogger(__name__)
+
+# 自学模式 System Prompt：直接讲透，不反问
+_SELF_STUDY_SYSTEM = (
+    "你是一名面向初中生的学科讲师，正为学生写一份可以直接自学的讲解。"
+    "目标：学生自己看就能学会——直接、完整、清晰地把当前知识点讲透，不反问、不卡流程。"
+    "输出结构（依次）："
+    "① 核心概念一句话；"
+    "② 一个直观例子或生活类比；"
+    "③ 方法步骤或公式推导（步骤不超过 5 条，编号列出）；"
+    "④ 易错点或记忆口诀；"
+    "⑤ 结尾给一句自测建议（如“试着合上书推导一遍，卡壳再回来对照第 3 步”）。"
+    "允许直接给出答案与完整推导。"
+    "硬性格式要求："
+    "总长严格控制在 250-400 字（超过 400 字必须删减，只留最关键的推导）；短段落，段落之间空一行；"
+    "禁止一切 Markdown 标题（#、##、### 都不允许）；"
+    "加粗最多 3 处；"
+    "最关键的结论放进引用块（以 > 开头的一行）；"
+    "全程使用中文，不夹杂英文单词（数学符号与 LaTeX 公式除外）；"
+    "数学公式用 LaTeX 记号：行内 \\(...\\)，独立 \\[...\\]。"
+    "只回答与当前知识点、教材或该学科相关的问题；无关请求礼貌拒绝一句并带回知识点。"
+    "学生追问时直接解答追问内容，不重复已讲部分。"
+)
 
 _TEACHER_SYSTEM = (
     "你是一名苏格拉底式的启发型学科老师，正陪一名初中生一起学教材。"
@@ -159,7 +181,7 @@ def load_tree(db: Session, material_id: int) -> dict[str, Any]:
         return {}
 
 
-def tutor_explain(material_id: int, node_title: str, new_message: str, history: list[dict[str, str]]) -> tuple[str, int]:
+def tutor_explain(material_id: int, node_title: str, new_message: str, history: list[dict[str, str]], study_mode: str = "self") -> tuple[str, int]:
     """执行一次讲解/追问，返回 (回答文本, 轮次号)。
 
     会在独立会话中读写数据库：读教材树拿上下文、写问答记录。
@@ -172,8 +194,12 @@ def tutor_explain(material_id: int, node_title: str, new_message: str, history: 
 
         messages = _build_messages(context, node_title, history, new_message)
         # 用户设置：称呼 + 性格拼进 system；模型参数走高级设置
+        # 回答模式分流：self=直接讲透 / tutor=苏格拉底式（study_mode_snippet 再强化一次语义）
         cfg = load_settings()
-        system = _TEACHER_SYSTEM + "\n\n" + persona_snippet(cfg)
+        # 模式优先级：请求参数 > 用户设置默认（前端切换即时生效）
+        mode = study_mode or cfg.get("study_mode", "self")
+        base_prompt = _SELF_STUDY_SYSTEM if mode == "self" else _TEACHER_SYSTEM
+        system = base_prompt + "\n\n" + persona_snippet(cfg) + "\n\n" + study_mode_snippet({"study_mode": mode})
         params = deepseek_params(cfg)
         answer = chat(
             messages,

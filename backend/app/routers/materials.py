@@ -189,7 +189,7 @@ def tutor(material_id: int, req: TutorRequest, db: Session = Depends(get_db)):
 
     history = [t.model_dump() for t in req.history]
     try:
-        answer, round_no = tutor_explain(material_id, req.node_title, req.new_message, history)
+        answer, round_no = tutor_explain(material_id, req.node_title, req.new_message, history, study_mode=req.study_mode)
     except DeepSeekError as exc:
         # 调用 AI 失败：502，让前端能区分“服务不可用”与“教材不存在”
         raise HTTPException(status_code=502, detail=str(exc)) from exc

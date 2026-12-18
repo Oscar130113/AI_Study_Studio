@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Document, Page, pdfjs } from "react-pdf";
 import { PressButton } from "./motion/components";
+import { useStudyMode } from "./useStudyMode";
 import "react-pdf/dist/Page/AnnotationLayer.css";
 import "react-pdf/dist/Page/TextLayer.css";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
@@ -105,6 +106,8 @@ export default function PdfReader({
   const nodeTitleSafe = !node.title || node.title.includes("未命名")
     ? materialName
     : node.title;
+  /** 回答模式（伴读脚本按模式生成：自学=连贯播报 / 辅导=末尾抛思考题） */
+  const { mode: studyMode } = useStudyMode();
   /** 教材伴读：真人语音播放器 + 当前段词级时间戳 */
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const boundariesRef = useRef<TtsBoundary[]>([]);
@@ -392,7 +395,7 @@ export default function PdfReader({
       setCaption(`第 ${page} 页 · AI 老师备课中…`);
       let reply;
       try {
-        reply = await companion(materialId, page);
+        reply = await companion(materialId, page, studyMode);
       } catch (e) {
         setTtsLoading(false);
         setSpeechState("idle");

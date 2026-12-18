@@ -45,11 +45,26 @@ _FORMAT = """输出格式（严格遵守）：
 5. 如果原文里有明显错误或占位符（如乱码），忽略它。"""
 
 
-def generate_companion_script(page_text: str, context_text: str, subject_hint: str) -> dict[str, Any]:
-    """生成伴读脚本：[{narration, keyquotes}]，keyquotes 过滤为逐字命中的。"""
+def generate_companion_script(
+    page_text: str,
+    context_text: str,
+    subject_hint: str,
+    study_mode: str = "self",
+) -> dict[str, Any]:
+    """生成伴读脚本：[{narration, keyquotes}]，keyquotes 过滤为逐字命中的。
+
+    - self（自学模式，默认）：连贯讲解本页重点，流畅播报，不等待回答；
+    - tutor（辅导模式）：点出关键句并在讲解末尾抛出思考题（不阻塞播放）。
+    """
     params = deepseek_params()
     cfg = load_settings()
-    system = _SYSTEM + "\n\n" + persona_snippet(cfg)
+    mode_extra = (
+        "\n\n当前为【辅导模式】：点出本页关键句并简短提问，可在讲解末尾抛出一个思考题"
+        "（附在最后一段结尾，不单独成段），其余播报保持流畅、不等待回答。"
+        if study_mode == "tutor"
+        else "\n\n当前为【自学模式】：连贯讲解本页重点，段落间衔接自然，不反问、不等待回答。"
+    )
+    system = _SYSTEM + mode_extra + "\n\n" + persona_snippet(cfg)
     prompt = (
         f"学科提示：{subject_hint or '通用'}\n\n"
         f"【当前页原文】\n{page_text[:4000]}\n\n"

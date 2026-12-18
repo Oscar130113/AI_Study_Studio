@@ -10,6 +10,8 @@ import QuizPanel from "./QuizPanel";
 import SpeakButton from "./SpeakButton";
 import TypedQuizPanel from "./TypedQuizPanel";
 import MarkdownContent from "./MarkdownContent";
+import { ModeSwitch } from "./ModeSwitch";
+import { useStudyMode } from "./useStudyMode";
 
 type DocView = "chat" | "quiz-choice" | "quiz-typed" | "flashcards" | "pdf";
 
@@ -37,13 +39,25 @@ export default function TutorDoc({
   const [error, setError] = useState<string | null>(null);
   const [view, setView] = useState<DocView>("chat");
   const bottomRef = useRef<HTMLDivElement>(null);
+  const { mode, change: changeMode } = useStudyMode();
+  /** 切换模式后的一次性提示（"已切换模式，重新讲解"） */
+  const [modeNotice, setModeNotice] = useState<string | null>(null);
+
+  // 切换回答模式 → 清空历史并按新模式重新讲解（同知识点不混用两种模式）
+  const onModeChange = (next: "self" | "tutor") => {
+    void changeMode(next);
+    setHistory([]);
+    setError(null);
+    setModeNotice(next === "self" ? "已切换到自学模式，正在重新讲解…" : "已切换到辅导模式，正在重新讲解…");
+    void send("", [], next);
+  };
 
   // 打开时自动发起首次讲解
   useEffect(() => {
     setHistory([]);
     setView("chat");
     setError(null);
-    void send("", []);
+    void send("", [], mode);
     // eslint-disable-next-line react-hooks/exact-deps
   }, [nodeTitle, materialId]);
 
@@ -57,11 +71,11 @@ export default function TutorDoc({
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [history, busy]);
 
-  async function send(text: string, prior: ChatTurn[]) {
+  async function send(text: string, prior: ChatTurn[], modeOverride?: "self" | "tutor") {
     setBusy(true);
     setError(null);
     try {
-      const reply = await tutorExplain(materialId, nodeTitle, text, prior);
+      const reply = await tutorExplain(materialId, nodeTitle, text, prior, modeOverride ?? mode);
       setHistory([
         ...prior,
         { role: "user", content: text || `讲解「${nodeTitle}」` },
@@ -78,7 +92,7 @@ export default function TutorDoc({
     const text = input.trim();
     if (!text || busy) return;
     setInput("");
-    void send(text, history);
+    void send(text, history, mode);
   }
 
   // 伴读视图独占画布（全宽全高分屏）；非伴读视图保持 708px 阅读排版
@@ -105,11 +119,22 @@ export default function TutorDoc({
         <article className="doc-page">
           <header className="doc-head">
             <div className="doc-kicker">{materialName}</div>
-            <h1 className="doc-title">{nodeTitle}</h1>
+            <div className="doc-title-row">
+              <h1 className="doc-title">{nodeTitle}</h1>
+              <ModeSwitch onChanged={(m) => onModeChange(m)} />
+            </div>
             <button className="btn ghost doc-back" onClick={onClose}>
               返回概览
             </button>
           </header>
+          {modeNotice && (
+            <div className="mode-notice" role="status">
+              {modeNotice}
+              <button className="mode-notice-close" onClick={() => setModeNotice(null)} aria-label="关闭提示">
+                ×
+              </button>
+            </div>
+          )}
 
           {view === "quiz-choice" && (
             <QuizPanel materialId={materialId} nodeTitle={nodeTitle} />

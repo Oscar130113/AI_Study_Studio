@@ -60,6 +60,7 @@ class TutorRequest(BaseModel):
     """
 
     node_title: str = Field(min_length=1, max_length=255, description="被讲解的知识点标题")
+    study_mode: str = Field(default="self", pattern="^(self|tutor)$", description="回答模式")
     new_message: str = Field(
         default="",
         max_length=4000,

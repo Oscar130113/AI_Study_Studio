@@ -42,11 +42,15 @@ async function main() {
 
   // ── B. 对话页（发一条消息）──
   await page.keyboard.press("Enter");
-  await page.waitForSelector(".global-msg.assistant", { timeout: 90000 }).catch(() => {});
-  await page.waitForTimeout(1200);
+  // 等真正的 AI 回复（排除"正在思考…"占位气泡）
+  await page.waitForFunction(
+    () => Array.from(document.querySelectorAll(".global-msg.assistant")).some((m) => !m.querySelector(".typing")),
+    { timeout: 120000 },
+  ).catch(() => {});
+  await page.waitForTimeout(800);
   const chat = await page.evaluate(() => {
     const msgs = Array.from(document.querySelectorAll(".global-msg"));
-    const lastAi = msgs.filter((m) => m.classList.contains("assistant")).pop();
+    const lastAi = msgs.filter((m) => m.classList.contains("assistant") && !m.querySelector(".typing")).pop();
     const r = lastAi?.getBoundingClientRect();
     const user = msgs.find((m) => m.classList.contains("user"))?.getBoundingClientRect();
     const canvas = document.querySelector(".canvas")?.getBoundingClientRect();

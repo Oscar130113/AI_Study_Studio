@@ -4209,3 +4209,28 @@ h1, h2, h3, .doc-title, .overview-sub, .welcome-greeting {
   display: flex;
   gap: var(--spacing-8);
 }
+
+/* ── 伴读页码提示（无原书页码时）── */
+.pdf-page-hint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-8);
+  margin-bottom: var(--spacing-8);
+  padding: var(--spacing-8) var(--spacing-12);
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-buttons);
+  background: var(--color-hover-grey);
+  font-size: 13px;
+  color: var(--color-ink);
+}
+.pdf-page-hint-close {
+  border: none;
+  background: transparent;
+  font-size: 16px;
+  line-height: 1;
+  color: var(--color-ink);
+  opacity: 0.5;
+  cursor: pointer;
+}
+.pdf-page-hint-close:hover { opacity: 1; }

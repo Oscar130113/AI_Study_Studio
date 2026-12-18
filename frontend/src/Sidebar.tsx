@@ -157,8 +157,15 @@ function SidebarInner(
     // 章级 → 章网格；节/知识点 → 讲解
     pinExpanded();
     const isChapter = material.knowledge_tree?.children?.some((c) => c.title === node.title);
-    if (isChapter) navigate(`/material/${material.id}/chapter/${encodeURIComponent(node.title)}`);
-    else navigate(`/material/${material.id}/chat?node=${encodeURIComponent(node.title)}`);
+    // 带上 page：进入讲解后可一键跳到原书页码（无页码则不带，PdfReader 回落第 1 页）
+    const pg = node.page ? `&page=${node.page}` : "";
+    if (isChapter) {
+      navigate(
+        `/material/${material.id}/chapter/${encodeURIComponent(node.title)}${node.page ? `?page=${node.page}` : ""}`,
+      );
+    } else {
+      navigate(`/material/${material.id}/chat?node=${encodeURIComponent(node.title)}${pg}`);
+    }
   };
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<SearchHit[] | null>(null);

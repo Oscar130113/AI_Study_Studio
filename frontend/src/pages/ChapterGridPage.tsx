@@ -6,8 +6,9 @@ import { useStaggerFlow } from "../motion/hooks";
 import { dispName } from "../MaterialsContext";
 import type { KnowledgeNode, Material } from "../types";
 
-function ChapterGridInner({ materialId, sections, onNav }: {
+function ChapterGridInner({ materialId, chapTitle, sections, onNav }: {
   materialId: number;
+  chapTitle: string;
   sections: KnowledgeNode[];
   onNav: ReturnType<typeof useNavigate>;
 }) {
@@ -19,7 +20,13 @@ function ChapterGridInner({ materialId, sections, onNav }: {
     setExpand({ rect, node: sec });
     // FLIP 播放完成后路由跳转（280ms，与 SharedExpand 动画同步）
     window.setTimeout(
-      () => onNav(`/material/${materialId}/chat?node=${encodeURIComponent(sec.title)}`),
+      () => {
+        // 带上知识点页码 + 所属章节，供讲解页/伴读跳转与返回
+        const params = new URLSearchParams({ node: sec.title });
+        if (sec.page) params.set("page", String(sec.page));
+        params.set("chapter", chapTitle);
+        onNav(`/material/${materialId}/chat?${params.toString()}`);
+      },
       240,
     );
   };
@@ -68,7 +75,14 @@ export default function ChapterGridPage({ material }: { material: Material }) {
         <h1 className="doc-title">{chapter.title}</h1>
         <p className="overview-sub">{chapter.summary || `本章共 ${sections.length} 个小节/知识点`}</p>
         {sections.length > 0 && (
-          <button className="btn ghost" onClick={() => navigate(`/material/${material.id}/chat?node=${encodeURIComponent(chapter.title)}&chapter=${encodeURIComponent(chapter.title)}`)}>
+          <button
+            className="btn ghost"
+            onClick={() => {
+              const p = new URLSearchParams({ node: chapter.title, chapter: chapter.title });
+              if (chapter.page) p.set("page", String(chapter.page));
+              navigate(`/material/${material.id}/chat?${p.toString()}`);
+            }}
+          >
             讲解本章
           </button>
         )}
@@ -76,7 +90,7 @@ export default function ChapterGridPage({ material }: { material: Material }) {
       {sections.length === 0 ? (
         <p className="overview-hint">本章暂无下级内容，可点「讲解本章」直接学习。</p>
       ) : (
-        <ChapterGridInner materialId={material.id} sections={sections} onNav={navigate} />
+        <ChapterGridInner materialId={material.id} chapTitle={decodeURIComponent(chapTitle ?? "")} sections={sections} onNav={navigate} />
       )}
     </div>
   );

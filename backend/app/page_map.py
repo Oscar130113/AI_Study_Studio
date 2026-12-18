@@ -12,8 +12,11 @@
 """
 from __future__ import annotations
 
+import logging
 import re
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 
 def _normalize(s: str) -> str:
@@ -60,32 +63,77 @@ def _find_page(title: str, pages: list[str], start: int) -> int | None:
     return None
 
 
-def annotate_page_numbers(root: dict[str, Any], pages: list[str]) -> int:
+def _find_by_summary(summary: str, pages: list[str], start: int) -> int | None:
+    """摘要兜底匹配：取摘要中较长的一段（≥10 字）在页文本里找。"""
+    if not summary:
+        return None
+    norm = _normalize(summary)
+    # 按标点切成短句，挑最长的一句做探针
+    parts = [p for p in re.split(r"[。；！？,，、]", norm) if len(p) >= 10]
+    if not parts:
+        return None
+    probe = max(parts, key=len)[:20]
+    for i in range(start, len(pages)):
+        if probe in _normalize(pages[i]):
+            return i + 1
+    return None
+
+
+def annotate_page_numbers(root: dict[str, Any], pages: list[str], force: bool = False) -> int:
     """遍历树，为每个节点标注 page 字段（1-based）。返回命中数。
+
+    定位优先级：
+    1. 标题线索匹配（编号/核心词/前缀）；
+    2. 摘要探针匹配（标题匹配不到时）；
+    3. 父章节回退（仍无 → 继承父节点 page）；
+    4. 邻近节点回退（同层前一节点 page）。
 
     已有 page 的节点跳过（幂等）。pages 为空（非 PDF）时原样返回。
     """
     if not pages:
         return 0
     hit = 0
+    inherited = 0
 
-    def walk(node: dict[str, Any], search_from: int) -> int:
-        nonlocal hit
+    def locate(node: dict[str, Any], search_from: int) -> int | None:
         title = (node.get("title") or "").strip()
-        if node.get("page") is None and title:
+        if title:
             page = _find_page(title, pages, search_from)
+            if page is not None:
+                return page
+        return _find_by_summary((node.get("summary") or "").strip(), pages, search_from)
+
+    def walk(node: dict[str, Any], search_from: int, parent_page: int | None) -> int:
+        nonlocal hit, inherited
+        cursor = search_from
+        if force:
+            node["page"] = None
+        if node.get("page") is None:
+            page = locate(node, search_from)
             if page is not None:
                 node["page"] = page
                 hit += 1
-                # 同页开始的后续节点从同一页找
-                return page - 1 if page - 1 > search_from else search_from
-        return search_from
-
-    def walk_all(node: dict[str, Any], search_from: int) -> int:
-        cursor = walk(node, search_from)
+                cursor = page - 1 if page - 1 > search_from else search_from
+            elif parent_page is not None:
+                # 回退 3：继承父章节页码（知识点通常在同一节内）
+                node["page"] = parent_page
+                inherited += 1
+        else:
+            # 已有页码（AI 输出）：推进 cursor，保证子节点从该页之后搜索
+            cursor = max(cursor, int(node["page"]) - 1)
+        # 子节点：父页码 = 本节点页码（若已有）
+        child_parent = node.get("page") or parent_page
+        prev_child_page: int | None = None
         for child in node.get("children") or []:
-            cursor = walk_all(child, cursor)
+            cursor = walk(child, cursor, child_parent)
+            # 回退 4：同层前一节点页码
+            if child.get("page") is None and prev_child_page is not None:
+                child["page"] = prev_child_page
+                inherited += 1
+            prev_child_page = child.get("page") or prev_child_page
         return cursor
 
-    walk_all(root, 0)
-    return hit
+    walk(root, 0, None)
+    if inherited:
+        logger.info("页码回退填充 %d 个节点（父章节/邻近节点）", inherited)
+    return hit + inherited

@@ -102,6 +102,10 @@ export default function PdfReader({
   const [highlight, setHighlight] = useState<{ page: number; rects: DOMRect[] } | null>(null);
   /** PDF 文档级加载失败信息（显式展示，不白屏） */
   const [docError, setDocError] = useState<string | null>(null);
+  /** 未定位到原书页码的一次性提示（节点无 page 字段时） */
+  const [pageHint, setPageHint] = useState<string | null>(
+    node.page ? null : "未定位到原书页码，已从第 1 页开始",
+  );
   // 标题兜底：节点名空或"未命名"→ 回落教材名（禁止"未命名节点"出现在 UI）
   const nodeTitleSafe = !node.title || node.title.includes("未命名")
     ? materialName
@@ -577,6 +581,15 @@ export default function PdfReader({
           </label>
         </div>
       </div>
+
+      {pageHint && (
+        <div className="pdf-page-hint" role="status">
+          {pageHint}
+          <button className="pdf-page-hint-close" onClick={() => setPageHint(null)} aria-label="关闭提示">
+            ×
+          </button>
+        </div>
+      )}
 
       {/* 左右分屏：左 = AI 讲解流（伴读激活态带弥散微光），右 = 教材单页 */}
       <div className="pdf-split">

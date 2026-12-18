@@ -50,9 +50,10 @@ _OUTPUT_FORMAT = """输出格式（严格遵守，不要包含多余字段）：
     {
       "title": "第1章 章节标题",
       "summary": "本章内容概述，一两句话",
+      "page": 12,
       "children": [
-        {"title": "1.1 小节标题", "summary": "本小节概述", "children": [
-          {"title": "知识点：xxx", "summary": "该知识点的要点说明，2-4 句"}
+        {"title": "1.1 小节标题", "summary": "本小节概述", "page": 12, "children": [
+          {"title": "知识点：xxx", "summary": "该知识点的要点说明，2-4 句", "page": 13}
         ]}
       ]
     }
@@ -65,7 +66,9 @@ _OUTPUT_FORMAT = """输出格式（严格遵守，不要包含多余字段）：
 4. 章节用“第N章”“N.M”等原文已有的编号；没有编号则按原文顺序归纳。
 5. 若原文结构不清晰，就按段落大意归纳出章节层级。
 6. children 必须是数组；没有子级时省略该字段即可。
-7. book_title 尽量从封面、目录页、页眉推断完整书名；推断不出就按学科+学段概括。"""
+7. book_title 尽量从封面、目录页、页眉推断完整书名；推断不出就按学科+学段概括。
+8. page 是该节点内容在教材 PDF 中的起始页码（1-based 整数，取自页眉页脚或正文顺序推断）；
+   没有把握时填 null，绝不要编造。"""
 
 _CHUNK_FORMAT = """输出格式（严格遵守，不要包含多余字段）：
 {
@@ -73,15 +76,18 @@ _CHUNK_FORMAT = """输出格式（严格遵守，不要包含多余字段）：
   "nodes": [
     {"title": "本块内的小节/知识点标题（保留原文编号如 N.M）",
      "summary": "该节点内容概述，1-3 句",
+     "page": 12,
      "children": [
-       {"title": "知识点：xxx", "summary": "要点说明，1-3 句"}
+       {"title": "知识点：xxx", "summary": "要点说明，1-3 句", "page": 13}
      ]}
   ]
 }
 要求：
 1. nodes 是本块文本里出现的顶级结构（小节或章），按原文顺序排列。
 2. 忠实原文，不要编造文本中没有的内容。
-3. children 必须是数组；没有子级时省略该字段即可。"""
+3. children 必须是数组；没有子级时省略该字段即可。
+4. page 是该节点在本块文本中首次出现的页码（1-based 整数）；块首会标注起始页码，
+   按内容顺序推断；没有把握填 null，不要编造。"""
 
 # 章节/小节标题行：第N章、第N节、N.M、N.M.K 等（用于提取块标题）
 _CHAPTER_RE = re.compile(
@@ -228,6 +234,35 @@ def _num_prefix(title: str) -> tuple[str, ...] | None:
     return None
 
 
+def _page_index_for_chunks(text: str, chunks: list[str], pages: list[str]) -> list[int | None]:
+    """为每个文本块推断起始页码（1-based）：用块首 40 字在逐页文本里定位。
+
+    找不到返回 None（不编造）。非 PDF（pages 为空）时全部 None。
+    """
+    if not pages:
+        return [None] * len(chunks)
+    norm_pages = [re.sub(r"\s+", "", p or "") for p in pages]
+    out: list[int | None] = []
+    cursor = 0  # 页码单调前进，避免目录页/重复标题误命中
+    for chunk in chunks:
+        probe = re.sub(r"\s+", "", chunk[:40])
+        found: int | None = None
+        if probe:
+            for i in range(cursor, len(norm_pages)):
+                if probe[:24] and probe[:24] in norm_pages[i]:
+                    found = i + 1
+                    break
+            if found is None:  # 放宽到前 12 字
+                for i in range(cursor, len(norm_pages)):
+                    if probe[:12] and probe[:12] in norm_pages[i]:
+                        found = i + 1
+                        break
+        if found is not None:
+            cursor = found - 1
+        out.append(found)
+    return out
+
+
 def split_into_chunks(text: str) -> list[str]:
     """把长文本切成适合单次调用的块：按"章"级标题切分。
 
@@ -309,15 +344,18 @@ def _parse_chunk_response(content: str) -> tuple[list[dict[str, Any]], str]:
     return [n for n in nodes if isinstance(n, dict) and n.get("title")], book_title
 
 
-def parse_chunk(chunk: str, hint: str | None, retries: int = 2) -> tuple[list[dict[str, Any]], str]:
+def parse_chunk(
+    chunk: str, hint: str | None, retries: int = 2, start_page: int | None = None
+) -> tuple[list[dict[str, Any]], str]:
     """对单块调用 DeepSeek，提取局部节点列表与书名线索。
 
     偶发空响应/网络抖动自动重试（间隔递增）；重试耗尽后抛出，
     由调用方决定跳过还是终止。
     """
     hint_line = f"（该块所属章节可能是：{hint}）" if hint else ""
+    page_line = f"（本块从教材第 {start_page} 页开始，page 字段据此顺序推断）" if start_page else ""
     prompt = (
-        f"以下是教材的一个片段{hint_line}，请提取其中的章节/小节/知识点，"
+        f"以下是教材的一个片段{hint_line}{page_line}，请提取其中的章节/小节/知识点，"
         f"按指定格式输出 JSON。\n\n{_CHUNK_FORMAT}\n\n教材片段：\n{chunk}"
     )
     last_exc: Exception | None = None
@@ -541,6 +579,16 @@ def parse_material(material_id: int) -> None:
         if len(text) > _CHUNK_THRESHOLD:
             # ---- 分块解析路径 ----
             chunks = split_into_chunks(text)
+            # PDF：为每块推断起始页码，让 AI 输出的 page 有锚点
+            chunk_pages: list[int | None] = [None] * len(chunks)
+            try:
+                from .extractors import extract_pdf_pages
+
+                chunk_pages = _page_index_for_chunks(text, chunks, extract_pdf_pages(material))
+                if any(chunk_pages):
+                    logger.info("分块起始页码推断完成：%s", chunk_pages[:6])
+            except Exception:  # noqa: BLE001 - 页码推断失败不影响解析
+                logger.warning("分块页码推断失败（继续无页码解析）", exc_info=True)
             logger.info(
                 "material %s 文本 %d 字，分块解析（%d 块）", material_id, len(text), len(chunks)
             )
@@ -552,7 +600,7 @@ def parse_material(material_id: int) -> None:
                 hint = _first_title(chunk)
                 logger.info("解析块 %d/%d（%d 字，标题=%s）", i, total, len(chunk), hint)
                 try:
-                    nodes, chunk_book_title = parse_chunk(chunk, hint)
+                    nodes, chunk_book_title = parse_chunk(chunk, hint, start_page=chunk_pages[i - 1])
                     if chunk_book_title and not book_title_acc:
                         book_title_acc = chunk_book_title
                         logger.info("提取到书名（块内）: %s", book_title_acc)

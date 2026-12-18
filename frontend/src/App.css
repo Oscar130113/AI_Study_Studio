@@ -1671,14 +1671,26 @@ label {
 
 /* 底部固定追问栏：吸附在画布可视区底部 */
 .doc-composer {
+  /* 固定底部但不画贯穿全宽的分割线：用背景遮挡 + 上缘渐隐 */
   position: sticky;
   bottom: 0;
   flex-shrink: 0;
-  border-top: 1px solid var(--color-hairline);
+  border-top: none;
   background: var(--color-paper);
-  padding: var(--spacing-12) 0;
+  padding: var(--spacing-12) 0 var(--spacing-16);
   margin-top: auto;
   z-index: 2;
+}
+/* 上缘渐隐：滚动的讲解内容在输入区上方柔和淡出，替代硬分割线 */
+.doc-composer::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(var(--spacing-24) * -1);
+  height: var(--spacing-24);
+  background: linear-gradient(to bottom, transparent, var(--color-paper));
+  pointer-events: none;
 }
 
 .doc-composer-inner {
@@ -2767,16 +2779,7 @@ label {
   gap: var(--spacing-4);
 }
 
-.global-msg.user .global-msg-content {
-  background: var(--color-hover-grey);
-  border-radius: var(--radius-cards);
-  padding: var(--spacing-8) var(--spacing-12);
-  align-self: flex-start;
-  max-width: 100%;
-  white-space: pre-wrap;
-  font-size: var(--text-body);
-  line-height: var(--leading-body);
-}
+
 
 .global-msg.assistant {
   position: relative;

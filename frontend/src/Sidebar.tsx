@@ -244,6 +244,9 @@ function SidebarInner(
         </button>
       </div>
 
+      {/* 最近对话（全局聊天 localStorage，最多 3 条；无历史时不渲染） */}
+      <RecentChats onOpen={() => navigate("/chat")} />
+
       {/* 全局搜索 */}
       <div className="sidebar-search">
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true" className="search-icon">
@@ -469,3 +472,34 @@ const Sidebar = forwardRef<HTMLElement, React.ComponentProps<typeof SidebarInner
   SidebarInner,
 );
 export default Sidebar;
+
+/** 侧栏最近对话：读全局聊天 localStorage 最近 3 条，点击跳 /chat。 */
+function RecentChats({ onOpen }: { onOpen: () => void }) {
+  const items = (() => {
+    try {
+      const raw = localStorage.getItem("global_chat_history");
+      const msgs = raw ? (JSON.parse(raw) as { role: string; content: string; at: number }[]) : [];
+      return msgs
+        .filter((m) => m.role === "user")
+        .slice(-3)
+        .reverse()
+        .map((m) => ({ text: m.content.slice(0, 22), at: m.at }));
+    } catch {
+      return [];
+    }
+  })();
+  if (items.length === 0) return null;
+  return (
+    <div className="sidebar-recent">
+      <div className="sidebar-section-label">最近对话</div>
+      {items.map((it, i) => (
+        <button key={i} className="sidebar-recent-item" onClick={onOpen} title={it.text}>
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M13.5 8a5.5 4.6 0 0 1-8.2 4L2.5 13l.9-2.6A4.6 4.6 0 1 1 13.5 8z" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" />
+          </svg>
+          <span className="side-text">{it.text}</span>
+        </button>
+      ))}
+    </div>
+  );
+}

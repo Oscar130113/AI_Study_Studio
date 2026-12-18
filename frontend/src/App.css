@@ -2502,7 +2502,7 @@ label {
 
 .welcome-inner {
   width: 100%;
-  max-width: 640px;
+  max-width: 720px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -2749,6 +2749,7 @@ label {
 }
 
 .global-chat-stream {
+  max-width: 840px;
   display: flex;
   flex-direction: column;
   gap: var(--spacing-24);
@@ -3962,3 +3963,161 @@ h1, h2, h3, .doc-title, .overview-sub, .welcome-greeting {
   background: var(--color-hover-grey);
   border-color: var(--color-ink-soft);
 }
+
+/* ═══════════ 对话界面重构（DeepSeek/元宝风）：消息流/操作栏/圆形发送/工具胶囊 ═══════════ */
+
+/* 用户消息：右对齐浅色气泡 */
+.global-msg.user {
+  display: flex;
+  justify-content: flex-end;
+}
+.global-msg.user .global-msg-content {
+  background: var(--color-hover-grey);
+  border-radius: 16px 16px 4px 16px;
+  padding: 10px 16px;
+  max-width: 78%;
+  text-align: left;
+}
+
+/* AI 消息操作栏：默认透明，hover 显现 */
+.chat-msg-actions {
+  display: flex;
+  gap: var(--spacing-4);
+  margin-top: var(--spacing-8);
+  opacity: 0;
+  transition: opacity 150ms cubic-bezier(0.45, 0, 0.1, 1);
+}
+.global-msg:hover .chat-msg-actions,
+.doc-block:hover .chat-msg-actions {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-msg-actions { transition: none; }
+}
+.chat-action {
+  border: none;
+  background: transparent;
+  font-family: inherit;
+  font-size: 12px;
+  color: var(--color-ink);
+  opacity: 0.55;
+  cursor: pointer;
+  padding: 2px 8px;
+  border-radius: var(--radius-buttons);
+}
+.chat-action:hover {
+  opacity: 1;
+  background: var(--color-hover-grey);
+}
+
+/* 圆形发送箭头按钮（首页/讲解页共用） */
+.chat-send {
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  border: none;
+  border-radius: 999px;
+  background: var(--color-ink);
+  color: var(--color-paper);
+  font-size: 18px;
+  font-family: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 150ms cubic-bezier(0.45, 0, 0.1, 1), transform 120ms cubic-bezier(0.45, 0, 0.1, 1);
+}
+.chat-send:hover:not(:disabled) {
+  background: var(--color-btn-primary-hover, var(--color-ink));
+}
+.chat-send:active:not(:disabled) {
+  transform: scale(0.96);
+}
+.chat-send:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* 讲解页 composer：输入框壳（内嵌工具胶囊行） */
+.composer-shell {
+  width: 100%;
+  max-width: var(--doc-composer-width, 708px);
+  background: var(--surface-white-page);
+  border: 1px solid var(--color-hairline);
+  border-radius: 16px;
+  padding: var(--spacing-8) var(--spacing-12);
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-8);
+  box-shadow: var(--elevation-hairline);
+}
+.composer-shell .composer-input {
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  padding: var(--spacing-4) var(--spacing-4) 0;
+  resize: none;
+}
+.composer-shell .composer-input:focus {
+  box-shadow: none;
+}
+.composer-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-8);
+}
+.composer-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-8);
+}
+.composer-chip {
+  border: 1px solid var(--color-hairline);
+  background: transparent;
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-family: inherit;
+  font-size: 12px;
+  color: var(--color-ink);
+  opacity: 0.75;
+  cursor: pointer;
+  transition: background 120ms cubic-bezier(0.45, 0, 0.1, 1);
+}
+.composer-chip:hover:not(:disabled) {
+  background: var(--color-hover-grey);
+  opacity: 1;
+}
+.composer-chip:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-send, .composer-chip { transition: none; }
+}
+
+/* ── 侧栏最近对话 ── */
+.sidebar-recent { margin-top: var(--spacing-8); }
+.sidebar-recent-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  border: none;
+  background: transparent;
+  padding: 6px 10px;
+  border-radius: var(--radius-buttons);
+  font-family: inherit;
+  font-size: 12px;
+  color: var(--color-ink);
+  opacity: 0.7;
+  cursor: pointer;
+  text-align: left;
+}
+.sidebar-recent-item:hover { background: var(--color-hover-grey); opacity: 1; }
+.sidebar-recent-item .side-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sidebar.collapsed .sidebar-recent { display: none; }

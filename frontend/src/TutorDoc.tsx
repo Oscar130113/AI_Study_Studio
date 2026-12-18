@@ -152,7 +152,18 @@ export default function TutorDoc({
                   )}
                   <div className="doc-content md">
                     {m.role === "assistant" ? (
-                      <MarkdownContent text={m.content} />
+                      <>
+                        <MarkdownContent text={m.content} />
+                        <div className="chat-msg-actions">
+                          <button
+                            className="chat-action"
+                            title="复制"
+                            onClick={() => void navigator.clipboard.writeText(m.content)}
+                          >
+                            复制
+                          </button>
+                        </div>
+                      </>
                     ) : (
                       m.content
                     )}
@@ -172,7 +183,7 @@ export default function TutorDoc({
         </article>
       </div>
 
-      {/* 底部固定追问栏：非讲解视图只提供「返回讲解」以外的功能切换（返回由工具栏唯一承担） */}
+      {/* 底部固定追问栏（元宝式）：输入框内嵌工具胶囊行，圆形发送按钮 */}
       <div className="doc-composer">
         <div className="doc-composer-inner">
           {view !== "chat" ? (
@@ -180,11 +191,11 @@ export default function TutorDoc({
               返回讲解
             </button>
           ) : (
-            <>
+            <div className="composer-shell">
               <textarea
                 className="composer-input"
-                rows={1}
-                placeholder="继续追问…（例如：能再举个例子吗？）"
+                rows={2}
+                placeholder="继续追问…（Enter 发送，Shift+Enter 换行）"
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={(e) => {
@@ -194,44 +205,34 @@ export default function TutorDoc({
                   }
                 }}
               />
-              <button
-                className="btn ghost"
-                onClick={() => setView("quiz-choice")}
-                disabled={busy}
-              >
-                选择题
-              </button>
-              <button
-                className="btn ghost"
-                onClick={() => setView("quiz-typed")}
-                disabled={busy}
-              >
-                打字答题
-              </button>
-              <button
-                className="btn ghost"
-                onClick={() => setView("flashcards")}
-                disabled={busy}
-              >
-                生成闪卡
-              </button>
-              {node && (
+              <div className="composer-tools">
+                <div className="composer-chips">
+                  <button className="composer-chip" onClick={() => setView("quiz-choice")} disabled={busy} title="出几道选择题检验掌握度">
+                    选择题
+                  </button>
+                  <button className="composer-chip" onClick={() => setView("quiz-typed")} disabled={busy} title="打字作答">
+                    打字答题
+                  </button>
+                  <button className="composer-chip" onClick={() => setView("flashcards")} disabled={busy} title="生成记忆闪卡">
+                    生成闪卡
+                  </button>
+                  {node && (
+                    <button className="composer-chip" onClick={() => setView("pdf")} disabled={busy} title="AI 老师边讲边圈画重点">
+                      教材伴读{node.page ? ` · P${node.page}` : ""}
+                    </button>
+                  )}
+                </div>
                 <button
-                  className="btn ghost"
-                  onClick={() => setView("pdf")}
-                  disabled={busy}
+                  className="chat-send"
+                  onClick={onSubmit}
+                  disabled={busy || !input.trim()}
+                  title="发送（回车）"
+                  aria-label="发送"
                 >
-                  教材伴读{node.page ? ` · P${node.page}` : ""}
+                  {busy ? "…" : "↑"}
                 </button>
-              )}
-              <button
-                className="btn primary"
-                onClick={onSubmit}
-                disabled={busy || !input.trim()}
-              >
-                发送
-              </button>
-            </>
+              </div>
+            </div>
           )}
         </div>
       </div>

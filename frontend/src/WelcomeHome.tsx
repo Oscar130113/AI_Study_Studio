@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { globalChat } from "./api";
+import MarkdownContent from "./MarkdownContent";
 
 /** 教材展示名：优先 display_name，回落文件名。 */
 export function dispName(m: { display_name?: string; original_name: string }): string {
@@ -103,6 +104,13 @@ export function WelcomeHome({
   const inChat = messages.length > 0 || asking || forceChat;
   const hour = new Date().getHours();
   const greeting = hour < 6 ? "夜深了" : hour < 12 ? "早上好" : hour < 18 ? "下午好" : "晚上好";
+  // 建议胶囊（DeepSeek/元宝式）：点击填入输入框或直达动作
+  const suggestions: { label: string; fill: string }[] = [
+    { label: "帮我复习全等三角形", fill: "帮我复习全等三角形，先讲概念再出几道题" },
+    { label: "讲解勾股定理", fill: "讲解勾股定理，多举几个生活里的例子" },
+    { label: "生成今日学习计划", fill: "计划" }, // 快捷指令直达 /plan
+    { label: "上传一本新教材", fill: "__upload__" }, // 触发上传
+  ];
 
   return (
     <div className={`welcome ${inChat ? "in-chat" : ""}`}>
@@ -116,17 +124,48 @@ export function WelcomeHome({
             <p className="welcome-sub">
               任何学科问题都可以直接问 {hasMaterials ? "，也可以传一本新教材" : ""}
             </p>
+            <div className="welcome-quick">
+              {suggestions.map((sg) => (
+                <button
+                  key={sg.label}
+                  className="welcome-pill"
+                  onClick={() => {
+                    if (sg.fill === "__upload__") fileRef.current?.click();
+                    else {
+                      setQuestion(sg.fill);
+                      inputRef.current?.focus();
+                    }
+                  }}
+                >
+                  {sg.label}
+                </button>
+              ))}
+            </div>
           </>
         ) : (
           <div className="global-chat-stream">
             {messages.map((m, i) => (
               <div key={i} className={`global-msg ${m.role}`}>
                 {m.role === "assistant" && (
-                  <span className="doc-ai-avatar" aria-hidden="true">
-                    学
-                  </span>
+                  <>
+                    <span className="doc-ai-avatar" aria-hidden="true">
+                      学
+                    </span>
+                    <div className="global-msg-content md">
+                      <MarkdownContent text={m.content} />
+                      <div className="chat-msg-actions">
+                        <button
+                          className="chat-action"
+                          title="复制"
+                          onClick={() => void navigator.clipboard.writeText(m.content)}
+                        >
+                          复制
+                        </button>
+                      </div>
+                    </div>
+                  </>
                 )}
-                <div className="global-msg-content">{m.content}</div>
+                {m.role === "user" && <div className="global-msg-content">{m.content}</div>}
               </div>
             ))}
             {asking && (
@@ -173,11 +212,13 @@ export function WelcomeHome({
                 {uploading ? "上传中…" : "＋ 教材"}
               </button>
               <button
-                className="btn primary"
+                className="chat-send"
                 onClick={() => void submit()}
                 disabled={!question.trim() || asking || uploading}
+                title="发送（回车）"
+                aria-label="发送"
               >
-                {asking ? "思考中…" : "发送"}
+                {asking ? "…" : "↑"}
               </button>
             </div>
           </div>
